@@ -1,0 +1,323 @@
+Airfoil simulation benchmark using project/01 setting.dat
+Date: 2026-11-30T06:06:40.010
+Source: /home/yuya_higuchi/dev/Airfoil_simulation/src/AirfoilSimulation.jl
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Pressure solver: geometric multigrid (red-black SOR smoothing)
+BenchmarkTools seconds per target: 0.5
+Each mutating sample uses a fresh deepcopy of its fixed stage input.
+All output targets use temporary directories; setup/cleanup is excluded.
+
+=== BenchmarkTools results ===
+
+04 Initial boundaries and diagnostics: ubc! core
+BenchmarkTools.Trial: 301 samples with 1 evaluation per sample.
+ Range (min … max):  147.903 μs … 376.425 μs  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     186.352 μs               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   194.727 μs ±  36.113 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+    ▁ ▄▂█▃▄   ▇▂▂  ▃▃     ▁
+  ▇▃█████████▇███████▆▆▆▅▇█▆▃▄▃▆▃▃▅▃▃▄▃▁▃▃▃▄▁▃▃▃▄▁▁▃▁▁▁▁▁▃▃▃▁▁▃ ▄
+  148 μs           Histogram: frequency by time          319 μs <
+
+ Memory estimate: 0 bytes, allocs estimate: 0.
+
+09c Later boundaries and diagnostics: ubc! at NUM=200
+BenchmarkTools.Trial: 333 samples with 1 evaluation per sample.
+ Range (min … max):  152.550 μs … 576.706 μs  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     201.726 μs               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   211.520 μs ±  43.789 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+     ▂   ▃▂▁▂█▆▁ ▂ ▁
+  ▂▁▄█▆▇▇███████▇█▆█▆▅▄▅▄▄▄▃▃▄▂▃▂▃▁▃▁▂▃▁▁▁▃▁▁▂▁▁▁▁▁▁▁▁▂▂▁▁▁▁▁▁▂ ▃
+  153 μs           Histogram: frequency by time          400 μs <
+
+ Memory estimate: 0 bytes, allocs estimate: 0.
+
+15 Complete run: main()
+BenchmarkTools.Trial: 1 sample with 1 evaluation per sample.
+ Single result which took 1.777 s (0.00% GC) to evaluate,
+ with a memory estimate of 20.73 MiB, over 97728 allocations.
+
+02 Allocate simulation arrays
+BenchmarkTools.Trial: 606 samples with 1 evaluation per sample.
+ Range (min … max):  218.427 μs …   9.721 ms  ┊ GC (min … max):  0.00% … 94.69%
+ Time  (median):     537.669 μs               ┊ GC (median):     0.00%
+ Time  (mean ± σ):   824.476 μs ± 972.003 μs  ┊ GC (mean ± σ):  20.26% ± 18.37%
+
+   ▂▅█▅▂▁▁        ▃▁
+  ██████████▄▆▆▆▆▄███▆▇▁▄▁▄▁▁▁▁▁▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▄▁▁▁▁▄▅ ▇
+  218 μs        Histogram: log(frequency) by time       5.39 ms <
+
+ Memory estimate: 6.94 MiB, allocs estimate: 104.
+
+08c Later pressure solve: fs2! at NUM=200 (multigrid cycles=20)
+BenchmarkTools.Trial: 48 samples with 1 evaluation per sample.
+ Range (min … max):  5.069 ms …   6.473 ms  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     5.612 ms               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   5.626 ms ± 358.984 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+     ▁█      █   ▁  ▁  ▁     ▁▁▁▁▄ ▁            ▁           ▁
+  ▆▁▆██▁▁▁▁▆▆█▆▁▆█▁▆█▆▁█▁▆▁▆▆█████▆█▁▁▆▁▁▁▁▁▁▁▁▁█▁▁▆▁▁▁▁▁▆▁▁█ ▁
+  5.07 ms         Histogram: frequency by time        6.47 ms <
+
+ Memory estimate: 51.09 KiB, allocs estimate: 330.
+
+12 Summary output: output.dat
+BenchmarkTools.Trial: 222 samples with 1 evaluation per sample.
+ Range (min … max):  816.362 μs …   2.121 ms  ┊ GC (min … max): 0.00% … 54.15%
+ Time  (median):     868.804 μs               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   895.289 μs ± 126.850 μs  ┊ GC (mean ± σ):  1.14% ±  5.19%
+
+   ▁▁▂▁█▆▅
+  ▄████████▆█▅█▆▅▃▅▅▅▃▃▃▄▃▃▁▁▁▃▃▃▁▁▃▁▁▁▁▁▁▁▁▁▃▃▁▁▃▁▁▁▁▁▁▁▁▁▁▁▁▃ ▃
+  816 μs           Histogram: frequency by time         1.24 ms <
+
+ Memory estimate: 1.86 MiB, allocs estimate: 35876.
+
+13 Restart output: seedout
+BenchmarkTools.Trial: 33 samples with 1 evaluation per sample.
+ Range (min … max):  13.052 ms …  15.181 ms  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     13.285 ms               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   13.513 ms ± 526.949 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+  ▃     █
+  █▇▄▄▄▇█▁▇▄▄▄▇▁▇▄▁▁▁▁▁▁▁▁▁▁▁▄▄▁▁▁▁▁▁▁▁▁▄▁▁▁▁▁▄▁▄▁▁▁▁▁▁▁▁▁▁▁▁▄ ▁
+  13.1 ms         Histogram: frequency by time         15.2 ms <
+
+ Memory estimate: 4.33 KiB, allocs estimate: 55.
+
+08b Later pressure solve: fs2! at NUM=100 (multigrid cycles=19)
+BenchmarkTools.Trial: 43 samples with 1 evaluation per sample.
+ Range (min … max):  4.871 ms …   6.338 ms  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     5.498 ms               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   5.530 ms ± 340.481 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+           ▃     ▃ ▃▃ ▃▃   ▃▃  ▃       ▃  █
+  ▇▁▁▇▁▁▁▁▁█▇▇▇▇▇█▁██▇██▁▁▇██▁▁█▇▁▇▇▇▁▇█▁▁█▇▇▁▁▁▁▁▇▇▁▁▁▇▁▁▁▁▇ ▁
+  4.87 ms         Histogram: frequency by time        6.34 ms <
+
+ Memory estimate: 48.59 KiB, allocs estimate: 314.
+
+11 Field output: write_puv
+BenchmarkTools.Trial: 25 samples with 1 evaluation per sample.
+ Range (min … max):  18.747 ms …  20.525 ms  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     19.064 ms               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   19.207 ms ± 436.793 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+  ▁  ▄      █  ▁                       ▁
+  █▆▆█▁▆▁▁▆▆█▁▆█▁▁▁▁▁▁▆▁▁▁▆▁▆▁▆▁▁▁▆▁▁▁▁█▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▆ ▁
+  18.7 ms         Histogram: frequency by time         20.5 ms <
+
+ Memory estimate: 32.80 KiB, allocs estimate: 16.
+
+03 Mesh and airfoil: calbeta!
+BenchmarkTools.Trial: 330 samples with 1 evaluation per sample.
+ Range (min … max):  526.785 μs … 916.557 μs  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     573.367 μs               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   591.895 μs ±  56.985 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+     ▆▅▅█▂▃▇▂ ▂ ▃
+  ▃▃▇██████████▆█▆▇▅█▆▄▄▄▄▆▅▄▁▃▃▅▃▃▃▁▁▄▄▅▁▃▁▃▃▁▃▁▁▁▃▁▃▁▃▁▃▃▃▁▁▃ ▄
+  527 μs           Histogram: frequency by time          794 μs <
+
+ Memory estimate: 32.73 KiB, allocs estimate: 589.
+
+06 First pressure solve: fs2! (multigrid cycles=108)
+BenchmarkTools.Trial: 16 samples with 1 evaluation per sample.
+ Range (min … max):  27.843 ms …  29.522 ms  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     28.527 ms               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   28.640 ms ± 539.732 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+                   █                ▃                        ▃
+  ▇▁▁▁▁▁▇▁▁▇▇▁▁▁▁▁▁█▁▁▁▁▇▁▁▇▁▁▁▁▁▁▁▁█▁▇▁▁▁▁▁▁▁▁▁▇▁▁▁▁▁▁▁▁▁▇▁▁█ ▁
+  27.8 ms         Histogram: frequency by time         29.5 ms <
+
+ Memory estimate: 2.17 MiB, allocs estimate: 1832.
+
+09b Later boundaries and diagnostics: ubc! at NUM=100
+BenchmarkTools.Trial: 339 samples with 1 evaluation per sample.
+ Range (min … max):  154.383 μs … 470.928 μs  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     187.294 μs               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   198.027 μs ±  39.054 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+     █▃▄▅▆▃ ▂▁
+  ▃▂██████████▇█▅▆▄▄▄▅▅▃▄▃▄▃▃▂▂▃▃▂▂▂▁▁▂▁▂▁▁▂▂▁▂▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃ ▃
+  154 μs           Histogram: frequency by time          382 μs <
+
+ Memory estimate: 0 bytes, allocs estimate: 0.
+
+10 Periodic boundaries plus field output
+BenchmarkTools.Trial: 24 samples with 1 evaluation per sample.
+ Range (min … max):  19.026 ms …  20.788 ms  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     19.450 ms               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   19.548 ms ± 444.340 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+  ▃      ▃      █ ▃       ▃     ▃
+  █▇▁▇▁▇▁█▁▁▇▇▇▁█▁█▁▁▇▇▇▁▁█▁▁▁▁▁█▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▇▁▁▇ ▁
+  19 ms           Histogram: frequency by time         20.8 ms <
+
+ Memory estimate: 32.80 KiB, allocs estimate: 16.
+
+05 First velocity predictor: fs0!
+BenchmarkTools.Trial: 79 samples with 1 evaluation per sample.
+ Range (min … max):  174.037 μs … 488.863 μs  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     191.915 μs               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   217.211 μs ±  55.221 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+  ▂ █ ▂
+  █████▅▃▄▄▄▃▃▄▁▃▅▄▅▁▁▃▅▅▁▁▁▁▁▁▁▃▁▁▃▁▁▁▃▁▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▃ ▁
+  174 μs           Histogram: frequency by time          421 μs <
+
+ Memory estimate: 0 bytes, allocs estimate: 0.
+
+07b Later velocity predictor: fs1! at NUM=100
+BenchmarkTools.Trial: 59 samples with 1 evaluation per sample.
+ Range (min … max):  151.849 μs … 411.914 μs  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     179.137 μs               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   201.593 μs ±  57.308 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+   ▁▃█▁▁▁▄
+  ▆███████▇▄▁▄▁▁▄▆▁▁▄▁▁▁▁▄▄▆▁▄▁▄▁▁▁▁▇▁▄▁▁▁▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▄ ▁
+  152 μs           Histogram: frequency by time          397 μs <
+
+ Memory estimate: 0 bytes, allocs estimate: 0.
+
+07a Later velocity predictor: fs1! at NUM=2
+BenchmarkTools.Trial: 54 samples with 1 evaluation per sample.
+ Range (min … max):  152.923 μs … 325.910 μs  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     187.907 μs               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   205.009 μs ±  46.662 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+  ▁ ▁▁█▄█  ▄▄  ▄▁      ▁ ▁
+  █▁█████▆▆██▁▆██▁▆▆▁▆▁█▁█▆▆▁▆▁▁▁▁▁▁▁▆▁▆▆▁▁▁▆▁▆▆▆▆▁▁▆▁▆▁▁▁▁▁▆▁▆ ▁
+  153 μs           Histogram: frequency by time          312 μs <
+
+ Memory estimate: 0 bytes, allocs estimate: 0.
+
+01 Read setting.dat
+BenchmarkTools.Trial: 10000 samples with 1 evaluation per sample.
+ Range (min … max):  5.638 μs … 85.224 μs  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     5.995 μs              ┊ GC (median):    0.00%
+ Time  (mean ± σ):   6.161 μs ±  1.576 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+    ▃▇█▃
+  ▂▅█████▆▄▃▃▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▂▁▂▂▂▁▂▁▁▁▂▂▁▁▂ ▃
+  5.64 μs        Histogram: frequency by time        10.3 μs <
+
+ Memory estimate: 6.06 KiB, allocs estimate: 75.
+
+08a Later pressure solve: fs2! at NUM=2 (multigrid cycles=127)
+BenchmarkTools.Trial: 13 samples with 1 evaluation per sample.
+ Range (min … max):  33.374 ms … 37.557 ms  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     34.829 ms              ┊ GC (median):    0.00%
+ Time  (mean ± σ):   34.842 ms ±  1.040 ms  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+  ▁    ▁  ▁   ▁ ▁     █▁ ▁▁ ▁     ▁                         ▁
+  █▁▁▁▁█▁▁█▁▁▁█▁█▁▁▁▁▁██▁██▁█▁▁▁▁▁█▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁█ ▁
+  33.4 ms         Histogram: frequency by time        37.6 ms <
+
+ Memory estimate: 318.59 KiB, allocs estimate: 2042.
+
+07c Later velocity predictor: fs1! at NUM=200
+BenchmarkTools.Trial: 50 samples with 1 evaluation per sample.
+ Range (min … max):  153.337 μs … 399.119 μs  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     185.845 μs               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   203.748 μs ±  52.623 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+  ▆ █▂
+  █▆██▄▆▆▄▄█▆▄▁▆▁▆▁▁▁▄▁▁▄█▄▁▁▆▁▁▆▁▁▆▁▁▁▁▁▁▁▁▁▄▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▄ ▁
+  153 μs           Histogram: frequency by time          399 μs <
+
+ Memory estimate: 0 bytes, allocs estimate: 0.
+
+09a Later boundaries and diagnostics: ubc! at NUM=2
+BenchmarkTools.Trial: 306 samples with 1 evaluation per sample.
+ Range (min … max):  153.718 μs … 345.555 μs  ┊ GC (min … max): 0.00% … 0.00%
+ Time  (median):     189.167 μs               ┊ GC (median):    0.00%
+ Time  (mean ± σ):   195.604 μs ±  29.759 μs  ┊ GC (mean ± σ):  0.00% ± 0.00%
+
+       ▂▇▅ ▁ █▄▇▃▄▄▅▅▁
+  ▄▃▅▅▇███████████████▇▆█▆▆▇▆▄▃▃▃▅▄▃▃▁▃▃▃▁▁▃▆▁▆▁▁▁▃▁▁▃▃▁▁▃▁▁▁▃▃ ▄
+  154 μs           Histogram: frequency by time          297 μs <
+
+ Memory estimate: 0 bytes, allocs estimate: 0.
+
+14 Restart input: seedin! (not called by main)
+BenchmarkTools.Trial: 8 samples with 1 evaluation per sample.
+ Range (min … max):  60.138 ms … 69.570 ms  ┊ GC (min … max): 0.00% … 12.55%
+ Time  (median):     62.501 ms              ┊ GC (median):    2.31%
+ Time  (mean ± σ):   63.097 ms ±  3.050 ms  ┊ GC (mean ± σ):  3.54% ±  4.41%
+
+  █ █    █  █       ██          █                           █
+  █▁█▁▁▁▁█▁▁█▁▁▁▁▁▁▁██▁▁▁▁▁▁▁▁▁▁█▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁▁█ ▁
+  60.1 ms         Histogram: frequency by time        69.6 ms <
+
+ Memory estimate: 50.98 MiB, allocs estimate: 283056.
+
+=== Machine-readable timing metrics ===
+METRIC	benchmark	04 Initial boundaries and diagnostics: ubc! core	186352.0
+METRIC	benchmark	09c Later boundaries and diagnostics: ubc! at NUM=200	201726.0
+METRIC	benchmark	15 Complete run: main()	1.777115321e9
+METRIC	benchmark	02 Allocate simulation arrays	537669.5
+METRIC	benchmark	08c Later pressure solve: fs2! at NUM=200 (multigrid cycles=20)	5.6118845e6
+METRIC	benchmark	12 Summary output: output.dat	868804.5
+METRIC	benchmark	13 Restart output: seedout	1.3284752e7
+METRIC	benchmark	08b Later pressure solve: fs2! at NUM=100 (multigrid cycles=19)	5.497834e6
+METRIC	benchmark	11 Field output: write_puv	1.9063591e7
+METRIC	benchmark	03 Mesh and airfoil: calbeta!	573367.0
+METRIC	benchmark	06 First pressure solve: fs2! (multigrid cycles=108)	2.85274825e7
+METRIC	benchmark	09b Later boundaries and diagnostics: ubc! at NUM=100	187294.0
+METRIC	benchmark	10 Periodic boundaries plus field output	1.94498735e7
+METRIC	benchmark	05 First velocity predictor: fs0!	191915.0
+METRIC	benchmark	07b Later velocity predictor: fs1! at NUM=100	179137.0
+METRIC	benchmark	07a Later velocity predictor: fs1! at NUM=2	187907.0
+METRIC	benchmark	01 Read setting.dat	5995.0
+METRIC	benchmark	08a Later pressure solve: fs2! at NUM=2 (multigrid cycles=127)	3.4828922e7
+METRIC	benchmark	07c Later velocity predictor: fs1! at NUM=200	185844.5
+METRIC	benchmark	09a Later boundaries and diagnostics: ubc! at NUM=2	189167.0
+METRIC	benchmark	14 Restart input: seedin! (not called by main)	6.2500582e7
+
+Measured SOR iteration counts in the full simulation:
+First step: 108
+Step 2: 127
+Step 100: 19
+Step 200: 20
+
+=== Per-stage time from one complete, sequential run ===
+These timers follow main() order and the exact configured state trajectory.
+Complete run: 1.847382 s
+Pressure solve: fs2!                         0.911733 s  49.4%
+Step UBC + periodic field output             0.850439 s  46.0%
+Later predictor: fs1!                        0.028037 s  1.5%
+Summary output: output                       0.026582 s  1.4%
+Restart output: seedout                      0.015328 s  0.8%
+Initial UBC + field output                   0.011393 s  0.6%
+Mesh generation: calbeta!                    0.000899 s  0.0%
+Allocate arrays                              0.000512 s  0.0%
+First predictor: fs0!                        0.000299 s  0.0%
+Read setting.dat                             3.6e-5 s  0.0%
+Create TEXTDATA directory                    2.5e-5 s  0.0%
+Time-series, logging, and uninstrumented work 0.002101 s  0.1%
+
+=== SOR iteration counts from the exact configured run ===
+First step: 108
+Step 2: 127
+Step 100: 19
+Step 200: 20
+Sequential timing run counts: min=4, max=127
+
+=== Machine-readable sequential metrics ===
+METRIC	sequential	Complete run	1847382034
+METRIC	sequential	Create TEXTDATA directory	24630
+METRIC	sequential	Step UBC + periodic field output	850439429
+METRIC	sequential	Restart output: seedout	15327896
+METRIC	sequential	Initial UBC + field output	11392541
+METRIC	sequential	Read setting.dat	35772
+METRIC	sequential	Summary output: output	26581636
+METRIC	sequential	First predictor: fs0!	298825
+METRIC	sequential	Later predictor: fs1!	28036670
+METRIC	sequential	Mesh generation: calbeta!	899190
+METRIC	sequential	Pressure solve: fs2!	911732816
+METRIC	sequential	Allocate arrays	511841
+METRIC	sequential	Other	2100788

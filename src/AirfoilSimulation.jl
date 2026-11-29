@@ -19,6 +19,8 @@ std_oa(::Type{T}, dims...) where {T} = zeros(T, dims...)
 
 # Fortran Ew.d edit descriptor
 const EFMT = Dict(d => Printf.Format("%." * string(d - 1) * "e") for d in 1:12)
+const SEED_EFMT = Printf.Format("%.16e")
+const PUV_BUFFER_SIZE = 32 * 1024
 function fE(x::Real, w::Int, d::Int)
     xf = Float64(x)
     if !isfinite(xf)
@@ -39,6 +41,193 @@ function fE(x::Real, w::Int, d::Int)
     end
     s = xf < 0 ? string('-', body) : body
     return length(s) > w ? "*"^w : lpad(s, w)
+end
+
+@inline function write_bytes(io::IO, buffer::Vector{UInt8}, first::Int, count::Int)
+    count <= 0 && return
+    GC.@preserve buffer unsafe_write(io, pointer(buffer, first), UInt(count))
+    return
+end
+
+@inline function append_repeated!(buffer::Vector{UInt8}, position::Int, byte::UInt8, count::Int)
+    @inbounds for index in position:(position + count - 1)
+        buffer[index] = byte
+    end
+    return position + count
+end
+
+@inline function append_unsigned!(buffer::Vector{UInt8}, position::Int, value::Int)
+    if value >= 100
+        buffer[position] = UInt8(Int('0') + div(value, 100))
+        value %= 100
+        buffer[position + 1] = UInt8(Int('0') + div(value, 10))
+        buffer[position + 2] = UInt8(Int('0') + rem(value, 10))
+        return position + 3
+    elseif value >= 10
+        buffer[position] = UInt8(Int('0') + div(value, 10))
+        buffer[position + 1] = UInt8(Int('0') + rem(value, 10))
+        return position + 2
+    else
+        buffer[position] = UInt8(Int('0') + value)
+        return position + 1
+    end
+end
+
+@inline function write_unsigned(io::IO, value::Int)
+    if value >= 100
+        write(io, UInt8(Int('0') + div(value, 100)))
+        value %= 100
+        write(io, UInt8(Int('0') + div(value, 10)))
+        write(io, UInt8(Int('0') + rem(value, 10)))
+    elseif value >= 10
+        write(io, UInt8(Int('0') + div(value, 10)))
+        write(io, UInt8(Int('0') + rem(value, 10)))
+    else
+        write(io, UInt8(Int('0') + value))
+    end
+    return
+end
+
+@inline function write_repeated(io::IO, char::Char, count::Int)
+    for _ in 1:count
+        write(io, char)
+    end
+end
+
+function format_fE!(output::Vector{UInt8}, position::Int, x::Real, w::Int, d::Int,
+                    format_buffer::Vector{UInt8})
+    xf = Float64(x)
+    if !isfinite(xf)
+        formatted = codeunits(fE(xf, w, d))
+        copyto!(output, position, formatted, 1, length(formatted))
+        return position + length(formatted)
+    end
+
+    negative = xf < 0
+    if xf == 0.0
+        body_length = d + 6
+        body_length > w && return append_repeated!(output, position, UInt8('*'), w)
+        position = append_repeated!(output, position, UInt8(' '), w - body_length)
+        output[position] = UInt8('0')
+        output[position + 1] = UInt8('.')
+        position = append_repeated!(output, position + 2, UInt8('0'), d)
+        output[position] = UInt8('E')
+        output[position + 1] = UInt8('+')
+        output[position + 2] = UInt8('0')
+        output[position + 3] = UInt8('0')
+        return position + 4
+    end
+
+    formatted_end = Printf.format(format_buffer, 1, EFMT[d], abs(xf))
+    exponent_index = 1
+    while format_buffer[exponent_index] != UInt8('e')
+        exponent_index += 1
+    end
+    exponent_sign_index = exponent_index + 1
+    exponent_sign = format_buffer[exponent_sign_index] == UInt8('-') ? -1 : 1
+    exponent_value = 0
+    for i in (exponent_sign_index + 1):(formatted_end - 1)
+        exponent_value = 10 * exponent_value + Int(format_buffer[i] - UInt8('0'))
+    end
+    exponent = exponent_sign * exponent_value + 1
+    exponent_abs = abs(exponent)
+    body_length = (negative ? d + 7 : d + 6) +
+        (exponent_abs >= 100 ? ndigits(exponent_abs) - 3 : 0)
+    if body_length > w
+        return append_repeated!(output, position, UInt8('*'), w)
+    end
+
+    position = append_repeated!(output, position, UInt8(' '), w - body_length)
+    if negative
+        output[position] = UInt8('-')
+        position += 1
+    end
+    output[position] = UInt8('0')
+    output[position + 1] = UInt8('.')
+    output[position + 2] = format_buffer[1]
+    position += 3
+    if d > 1
+        copyto!(output, position, format_buffer, 3, d - 1)
+        position += d - 1
+    end
+    if exponent_abs < 100
+        output[position] = UInt8('E')
+        output[position + 1] = UInt8(exponent < 0 ? '-' : '+')
+        position += 2
+        if exponent_abs < 10
+            output[position] = UInt8('0')
+            position += 1
+        end
+    else
+        output[position] = UInt8(exponent < 0 ? '-' : '+')
+        position += 1
+    end
+    return append_unsigned!(output, position, exponent_abs)
+end
+
+function write_fE(io::IO, x::Real, w::Int, d::Int)
+    return write_fE(io, x, w, d, Vector{UInt8}(undef, 64))
+end
+
+function write_fE(io::IO, x::Real, w::Int, d::Int, format_buffer::Vector{UInt8})
+    xf = Float64(x)
+    if !isfinite(xf)
+        print(io, fE(xf, w, d))
+        return
+    end
+
+    negative = xf < 0
+    if xf == 0.0
+        body_length = d + 6
+        body_length > w && return write_repeated(io, '*', w)
+        write_repeated(io, ' ', w - body_length)
+        write(io, "0.")
+        write_repeated(io, '0', d)
+        write(io, "E+00")
+        return nothing
+    end
+
+    formatted_end = Printf.format(format_buffer, 1, EFMT[d], abs(xf))
+    exponent_index = 1
+    while format_buffer[exponent_index] != UInt8('e')
+        exponent_index += 1
+    end
+    exponent_sign_index = exponent_index + 1
+    exponent_sign = format_buffer[exponent_sign_index] == UInt8('-') ? -1 : 1
+    exponent_value = 0
+    for i in (exponent_sign_index + 1):(formatted_end - 1)
+        exponent_value = 10 * exponent_value + Int(format_buffer[i] - UInt8('0'))
+    end
+    exponent = exponent_sign * exponent_value + 1
+    exponent_abs = abs(exponent)
+    body_length = (negative ? d + 7 : d + 6) +
+        (exponent_abs >= 100 ? ndigits(exponent_abs) - 3 : 0)
+    if body_length > w
+        write_repeated(io, '*', w)
+        return nothing
+    end
+
+    write_repeated(io, ' ', w - body_length)
+    negative && write(io, '-')
+    write(io, "0.")
+    write(io, format_buffer[1])
+    d > 1 && write_bytes(io, format_buffer, 3, d - 1)
+    if exponent_abs < 100
+        write(io, 'E')
+        write(io, exponent < 0 ? '-' : '+')
+        exponent_abs < 10 && write(io, '0')
+    else
+        write(io, exponent < 0 ? '-' : '+')
+    end
+    write_unsigned(io, exponent_abs)
+    return nothing
+end
+
+function write_seed_value(io::IO, value::Real, buffer::Vector{UInt8})
+    formatted_end = Printf.format(buffer, 1, SEED_EFMT, Float64(value))
+    buffer[formatted_end] = UInt8('\n')
+    write_bytes(io, buffer, 1, formatted_end)
+    return
 end
 
 a71(s::AbstractString) = first(rpad(s, 71), 71)
@@ -121,6 +310,7 @@ function allocate_sim(p)
         PDPHI=std_oa(Float64, ig + 1, jg + 1),
         ROWMAX=zeros(Float64, jg),
         RHS=std_oa(Float64, ig, jg),
+        MG_CACHE=Ref{Any}(nothing),
     )
 end
 
@@ -173,6 +363,7 @@ function calbeta!(s)
         println(" ERROR: Cannot open wing file: ", nwing_file)
         return 1
     end
+    s.MG_CACHE[] = nothing
 
     xt, yt, yb = read_wing(nwing_file)
     igs = length(xt)
@@ -463,7 +654,8 @@ fs1!(s) = fs_predictor!(s, false)
 # ----------------------------------------------------------------------
 # 圧力ポアソン方程式 (sor_row / fs2!)
 # ----------------------------------------------------------------------
-function sor_row(phi, d_w, d_e, d_s, d_n, rhs, pdphi, omg, ig, j, color)
+@inline function sor_row_impl(phi, d_w, d_e, d_s, d_n, rhs, pdphi, omg, ig, j, color,
+                              ::Val{TRACK_MAX}) where {TRACK_MAX}
     j_start = 1 + ((j + color) & 1)
     m = 0.0
     # phi has shift X:+5, Y:+3.
@@ -475,13 +667,18 @@ function sor_row(phi, d_w, d_e, d_s, d_n, rhs, pdphi, omg, ig, j, color)
             d_s[j + 1] * phi[pi, pj - 1] + d_n[j + 1] * phi[pi, pj + 1] - rhs[i, j]) * pdphi[i + 1, j + 1]
         phidif = phi_calc - phi[pi, pj]
         phi[pi, pj] = phi[pi, pj] + omg * phidif
-        a = abs(phidif)
-        if a > m
-            m = a
+        if TRACK_MAX
+            a = abs(phidif)
+            if a > m
+                m = a
+            end
         end
     end
     return m
 end
+
+sor_row(phi, d_w, d_e, d_s, d_n, rhs, pdphi, omg, ig, j, color) =
+    sor_row_impl(phi, d_w, d_e, d_s, d_n, rhs, pdphi, omg, ig, j, color, Val(true))
 
 # Multigrid work arrays use the same shifted layout as PHI, so every level can
 # reuse the optimized red-black SOR row kernel above.
@@ -503,14 +700,15 @@ function mg_smooth!(L, sweeps, omega)
     nx, ny = L.nx, L.ny
     v, b = L.v, L.b
     for _ in 1:sweeps, color in 0:1
-        if nx * ny >= 4096
-            @batch for j in 1:ny
-                @inbounds L.rowmax[j] = sor_row(v, L.wx, L.ex, L.sy, L.nyc,
-                    b, L.pdphi, omega, nx, j, color)
+        if Threads.nthreads() > 1 && nx * ny >= 2048 * Threads.nthreads()
+            @batch minbatch=16 for j in 1:ny
+                sor_row_impl(v, L.wx, L.ex, L.sy, L.nyc,
+                    b, L.pdphi, omega, nx, j, color, Val(false))
             end
         else
             @inbounds for j in 1:ny
-                sor_row(v, L.wx, L.ex, L.sy, L.nyc, b, L.pdphi, omega, nx, j, color)
+                sor_row_impl(v, L.wx, L.ex, L.sy, L.nyc, b, L.pdphi, omega,
+                    nx, j, color, Val(false))
             end
         end
         mg_boundary!(v, nx, ny)
@@ -518,7 +716,7 @@ function mg_smooth!(L, sweeps, omega)
     return v
 end
 
-function mg_residual!(r, L)
+function mg_residual!(r, L, ::Val{CHECK_MAX}) where {CHECK_MAX}
     nx, ny = L.nx, L.ny
     v, b = L.v, L.b
     wx, ex, sy, nyc = L.wx, L.ex, L.sy, L.nyc
@@ -530,10 +728,14 @@ function mg_residual!(r, L)
         ri = b[i,j] - (wx[i+1]*v[ii-1,jj] + ex[i+1]*v[ii+1,jj] +
             sy[j+1]*v[ii,jj-1] + nyc[j+1]*v[ii,jj+1] - diag*v[ii,jj])
         r[i,j] = ri
-        rmax = max(rmax, abs(ri) / diag)
+        if CHECK_MAX
+            rmax = max(rmax, abs(ri) / diag)
+        end
     end
     return rmax
 end
+
+mg_residual!(r, L) = mg_residual!(r, L, Val(true))
 
 function mg_vcycle!(levels, level, sweeps, omega)
     L = levels[level]
@@ -542,7 +744,7 @@ function mg_vcycle!(levels, level, sweeps, omega)
         return
     end
     mg_smooth!(L, sweeps, omega)
-    mg_residual!(L.r, L)
+    mg_residual!(L.r, L, Val(false))
     C = levels[level+1]
     @inbounds for j in 1:C.ny, i in 1:C.nx
         # Conservative 2x2 restriction for cell-centered residuals.
@@ -571,10 +773,9 @@ function mg_hierarchy(s, rhs)
     pdphi = copy(s.PDPHI)
     v = copy(s.PHI)
     mg_boundary!(v, nx, ny)
-    b = copy(rhs)
+    b = rhs === s.RHS ? rhs : copy(rhs)
     r = zeros(Float64, nx, ny)
-    rowmax = zeros(Float64, ny)
-    first_level = (; nx, ny, wx, ex, sy, nyc, pdphi, v, b, r, rowmax)
+    first_level = (; nx, ny, wx, ex, sy, nyc, pdphi, v, b, r)
     levels = [first_level]
     while nx % 2 == 0 && ny % 2 == 0 && nx >= 8 && ny >= 8
         fine = levels[end]
@@ -599,25 +800,37 @@ function mg_hierarchy(s, rhs)
         v = zeros(Float64, nx+9, ny+5)
         b = zeros(Float64, nx, ny)
         r = zeros(Float64, nx, ny)
-        rowmax = zeros(Float64, ny)
-        push!(levels, (; nx, ny, wx, ex, sy, nyc, pdphi, v, b, r, rowmax))
+        push!(levels, (; nx, ny, wx, ex, sy, nyc, pdphi, v, b, r))
     end
     return levels
 end
 
-function mg_solve!(s, rhs; tolerance=1.0e-4, max_cycles=500, sweeps=2, omega=1.4)
-    levels = mg_hierarchy(s, rhs)
+function mg_solve_levels!(s, levels::Vector{L}; tolerance, max_cycles, sweeps, omega) where {L}
     fine = first(levels)
     residual_max = Inf
     cycles = 0
     for cycle in 1:max_cycles
         mg_vcycle!(levels, 1, sweeps, omega)
-        residual_max = mg_residual!(fine.r, fine)
+        residual_max = mg_residual!(fine.r, fine, Val(true))
         cycles = cycle
         residual_max < tolerance && break
     end
     copyto!(s.PHI, fine.v)
     return cycles, residual_max
+end
+
+function mg_solve!(s, rhs; tolerance=1.0e-4, max_cycles=500, sweeps=2, omega=1.6)
+    levels = s.MG_CACHE[]
+    if levels === nothing
+        levels = mg_hierarchy(s, rhs)
+        s.MG_CACHE[] = levels
+    else
+        fine = first(levels)
+        copyto!(fine.v, s.PHI)
+        fine.b === rhs || copyto!(fine.b, rhs)
+        mg_boundary!(fine.v, fine.nx, fine.ny)
+    end
+    return mg_solve_levels!(s, levels; tolerance, max_cycles, sweeps, omega)
 end
 
 function fs2!(s)
@@ -652,9 +865,8 @@ function fs2!(s)
     end
 
     pdt = 1.0 / dt
-    omg = 1.4
+    omg = 1.6
     eps = Float64(1.0f-4)
-
     @batch for j in 1:jg
         @inbounds @simd for i in 1:ig
             rhs[i, j] = pdt * ((ut[i + 1, j + 1, 1] - ut[i - 1 + 1, j + 1, 1]) * pdx[i + 1] +
@@ -662,7 +874,7 @@ function fs2!(s)
         end
     end
 
-    ncount_final, residual = mg_solve!(s, rhs; tolerance=eps)
+    ncount_final, residual = mg_solve!(s, rhs; tolerance=eps, omega=omg)
     if residual >= eps
         @warn "multigrid pressure solve reached cycle limit" cycles=ncount_final residual
     end
@@ -688,18 +900,29 @@ function write_puv(s, num)
     ig, jg = s.IG, s.JG
     u, p, beta, xx, yy, dx, dy = s.U, s.P, s.BETA, s.XX, s.YY, s.DX, s.DY
     nstep = @sprintf("%04d", num % 10000)
+    format_buffer = Vector{UInt8}(undef, 64)
     open("TEXTDATA/puv_field" * nstep * ".dat", "w") do f20
+        buffer = Vector{UInt8}(undef, PUV_BUFFER_SIZE)
+        position = 1
         for i in 1:ig, j in 1:jg
+            if position + 104 > length(buffer)
+                write_bytes(f20, buffer, 1, position - 1)
+                position = 1
+            end
             vort = -((u[i + 1, j + 1, 1] + u[i - 1 + 1, j + 1, 1]) * 0.5 - (u[i + 1, j - 1 + 1, 1] + u[i - 1 + 1, j - 1 + 1, 1]) * 0.5) / dy[j + 4] +
                 ((u[i + 1, j + 1, 2] + u[i + 1, j - 1 + 1, 2]) * 0.5 - (u[i - 1 + 1, j + 1, 2] + u[i - 1 + 1, j - 1 + 1, 2]) * 0.5) / dx[i + 4]
-            println(f20,
-                fE(xx[i + 4], 13, 5), fE(yy[j + 4], 13, 5), fE(p[i + 5, j + 3], 13, 5),
-                fE((u[i + 1, j + 1, 1] + u[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5),
-                fE((u[i + 1, j + 1, 2] + u[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5),
-                fE((beta[i + 1, j + 1, 2] + beta[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5),
-                fE((beta[i + 1, j + 1, 1] + beta[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5),
-                fE(vort, 13, 5))
+            position = format_fE!(buffer, position, xx[i + 4], 13, 5, format_buffer)
+            position = format_fE!(buffer, position, yy[j + 4], 13, 5, format_buffer)
+            position = format_fE!(buffer, position, p[i + 5, j + 3], 13, 5, format_buffer)
+            position = format_fE!(buffer, position, (u[i + 1, j + 1, 1] + u[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5, format_buffer)
+            position = format_fE!(buffer, position, (u[i + 1, j + 1, 2] + u[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5, format_buffer)
+            position = format_fE!(buffer, position, (beta[i + 1, j + 1, 2] + beta[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5, format_buffer)
+            position = format_fE!(buffer, position, (beta[i + 1, j + 1, 1] + beta[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5, format_buffer)
+            position = format_fE!(buffer, position, vort, 13, 5, format_buffer)
+            buffer[position] = UInt8('\n')
+            position += 1
         end
+        write_bytes(f20, buffer, 1, position - 1)
     end
 end
 
@@ -732,25 +955,19 @@ function ubc!(s, num)
     end
 
     div = 0.0
+    cfl = 0.0
+    usum = 0.0
     for j in 1:jg, i in 1:ig
         qqqq = (u[i + 1, j + 1, 1] - u[i - 1 + 1, j + 1, 1]) * pdx[i + 1] + (u[i + 1, j + 1, 2] - u[i + 1, j - 1 + 1, 2]) * pdy[j + 1]
         qqq = abs(qqqq)
         if qqq > div
             div = qqq
         end
-    end
-
-    cfl = 0.0
-    for j in 1:jg, i in 1:ig
         cfll = (abs(u[i + 1, j + 1, 1] + u[i - 1 + 1, j + 1, 1]) * pdx[i + 1] +
             abs(u[i + 1, j + 1, 2] + u[i + 1, j - 1 + 1, 2]) * pdy[j + 1]) * 0.5 * dt
         if cfll > cfl
             cfl = cfll
         end
-    end
-
-    usum = 0.0
-    for j in 1:jg, i in 1:ig
         usum = usum + u[i + 1, j + 1, 1] * dy[j + 4]
     end
     usum = usum / Float64(ig) / yl
@@ -797,13 +1014,13 @@ end
 # ----------------------------------------------------------------------
 # OUTPUT : TEXTDATA/output.dat
 # ----------------------------------------------------------------------
-function output(s, num, time)
+function output(s, num, time; write_field=true)
     ig, jg, ly = s.IG, s.JG, s.LY
     p, beta = s.P, s.BETA
     x, dx, xx, dxx = s.X, s.DX, s.XX, s.DXX
     y, dy, yy, dyy = s.Y, s.DY, s.YY, s.DYY
 
-    if num % 5 == 0
+    if write_field && num % 5 == 0
         write_puv(s, num)
     end
 
@@ -892,24 +1109,25 @@ end
 # SEED DATA : restart files
 # ----------------------------------------------------------------------
 function seedout(s, num, time)
+    format_buffer = Vector{UInt8}(undef, 64)
     open("seed_u.dat", "w") do f31
         @printf(f31, "%d %.16e\n", num, time)
         @printf(f31, "%d %d %.16e %.16e %.16e %.16e\n", s.IG, s.JG, s.XL, s.YL, s.DT, s.RE)
         for v in s.U
-            @printf(f31, "%.16e\n", v)
+            write_seed_value(f31, v, format_buffer)
         end
     end
     open("seed_p.dat", "w") do f32
         for v in s.P
-            @printf(f32, "%.16e\n", v)
+            write_seed_value(f32, v, format_buffer)
         end
     end
     open("seed_old.dat", "w") do f33
         for v in s.CNX_OLD
-            @printf(f33, "%.16e\n", v)
+            write_seed_value(f33, v, format_buffer)
         end
         for v in s.CNY_OLD
-            @printf(f33, "%.16e\n", v)
+            write_seed_value(f33, v, format_buffer)
         end
     end
 end
@@ -998,7 +1216,7 @@ function run_simulation(setting_file::AbstractString="setting.dat")
     end
 
     seedout(s, num, time)
-    output(s, num, time)
+    output(s, num, time; write_field=false)
     return nothing
 end
 

@@ -17,6 +17,19 @@ mktempdir() do test_dir
 
         @testset "Airfoil Simulation Regression Test Suite" begin
 
+            @testset "Field output number formatting" begin
+                for (value, width, digits) in (
+                    (0.0, 13, 5), (-0.0, 13, 5), (1.234567, 13, 5),
+                    (-0.000123456, 13, 5), (1.0e-300, 13, 5),
+                    (1.0e308, 13, 5), (Inf, 13, 5), (-Inf, 13, 5),
+                    (NaN, 13, 5), (9.99, 8, 1),
+                )
+                    io = IOBuffer()
+                    AirfoilSimulation.write_fE(io, value, width, digits)
+                    @test String(take!(io)) == AirfoilSimulation.fE(value, width, digits)
+                end
+            end
+
             # テスト実行環境の準備とダミーデータの作成
             @testset "0. Environment Setup" begin
                 mkpath("TEXTDATA")

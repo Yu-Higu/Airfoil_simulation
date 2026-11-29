@@ -41,6 +41,57 @@ function fE(x::Real, w::Int, d::Int)
     return length(s) > w ? "*"^w : lpad(s, w)
 end
 
+@inline function write_repeated(io::IO, char::Char, count::Int)
+    for _ in 1:count
+        write(io, char)
+    end
+end
+
+function write_fE(io::IO, x::Real, w::Int, d::Int)
+    xf = Float64(x)
+    if !isfinite(xf)
+        print(io, fE(xf, w, d))
+        return
+    end
+
+    negative = xf < 0
+    if xf == 0.0
+        body_length = d + 6
+        body_length > w && return write_repeated(io, '*', w)
+        write_repeated(io, ' ', w - body_length)
+        write(io, "0.")
+        write_repeated(io, '0', d)
+        write(io, "E+00")
+        return
+    end
+
+    t = Printf.format(EFMT[d], abs(xf))
+    exponent_index = findfirst('e', t)
+    exponent = parse(Int, SubString(t, exponent_index + 1)) + 1
+    exponent_abs = abs(exponent)
+    body_length = (negative ? d + 7 : d + 6) +
+        (exponent_abs >= 100 ? ndigits(exponent_abs) - 3 : 0)
+    if body_length > w
+        write_repeated(io, '*', w)
+        return
+    end
+
+    write_repeated(io, ' ', w - body_length)
+    negative && write(io, '-')
+    write(io, "0.")
+    write(io, t[1])
+    d > 1 && write(io, SubString(t, 3, exponent_index - 1))
+    if exponent_abs < 100
+        write(io, 'E')
+        write(io, exponent < 0 ? '-' : '+')
+        exponent_abs < 10 && write(io, '0')
+    else
+        write(io, exponent < 0 ? '-' : '+')
+    end
+    @printf(io, "%d", exponent_abs)
+    return
+end
+
 a71(s::AbstractString) = first(rpad(s, 71), 71)
 
 parse_f(s) = parse(Float64, replace(strip(s), r"[dD]" => "e"))
@@ -121,6 +172,7 @@ function allocate_sim(p)
         PDPHI=std_oa(Float64, ig + 1, jg + 1),
         ROWMAX=zeros(Float64, jg),
         RHS=std_oa(Float64, ig, jg),
+        MG_CACHE=Ref{Any}(nothing),
     )
 end
 
@@ -173,6 +225,7 @@ function calbeta!(s)
         println(" ERROR: Cannot open wing file: ", nwing_file)
         return 1
     end
+    s.MG_CACHE[] = nothing
 
     xt, yt, yb = read_wing(nwing_file)
     igs = length(xt)
@@ -503,7 +556,7 @@ function mg_smooth!(L, sweeps, omega)
     nx, ny = L.nx, L.ny
     v, b = L.v, L.b
     for _ in 1:sweeps, color in 0:1
-        if nx * ny >= 4096
+        if Threads.nthreads() > 1 && nx * ny >= 4096 * Threads.nthreads()
             @batch for j in 1:ny
                 @inbounds L.rowmax[j] = sor_row(v, L.wx, L.ex, L.sy, L.nyc,
                     b, L.pdphi, omega, nx, j, color)
@@ -518,7 +571,7 @@ function mg_smooth!(L, sweeps, omega)
     return v
 end
 
-function mg_residual!(r, L)
+function mg_residual!(r, L, ::Val{CHECK_MAX}) where {CHECK_MAX}
     nx, ny = L.nx, L.ny
     v, b = L.v, L.b
     wx, ex, sy, nyc = L.wx, L.ex, L.sy, L.nyc
@@ -530,10 +583,14 @@ function mg_residual!(r, L)
         ri = b[i,j] - (wx[i+1]*v[ii-1,jj] + ex[i+1]*v[ii+1,jj] +
             sy[j+1]*v[ii,jj-1] + nyc[j+1]*v[ii,jj+1] - diag*v[ii,jj])
         r[i,j] = ri
-        rmax = max(rmax, abs(ri) / diag)
+        if CHECK_MAX
+            rmax = max(rmax, abs(ri) / diag)
+        end
     end
     return rmax
 end
+
+mg_residual!(r, L) = mg_residual!(r, L, Val(true))
 
 function mg_vcycle!(levels, level, sweeps, omega)
     L = levels[level]
@@ -542,7 +599,7 @@ function mg_vcycle!(levels, level, sweeps, omega)
         return
     end
     mg_smooth!(L, sweeps, omega)
-    mg_residual!(L.r, L)
+    mg_residual!(L.r, L, Val(false))
     C = levels[level+1]
     @inbounds for j in 1:C.ny, i in 1:C.nx
         # Conservative 2x2 restriction for cell-centered residuals.
@@ -605,19 +662,32 @@ function mg_hierarchy(s, rhs)
     return levels
 end
 
-function mg_solve!(s, rhs; tolerance=1.0e-4, max_cycles=500, sweeps=2, omega=1.4)
-    levels = mg_hierarchy(s, rhs)
+function mg_solve_levels!(s, levels::Vector{L}; tolerance, max_cycles, sweeps, omega) where {L}
     fine = first(levels)
     residual_max = Inf
     cycles = 0
     for cycle in 1:max_cycles
         mg_vcycle!(levels, 1, sweeps, omega)
-        residual_max = mg_residual!(fine.r, fine)
+        residual_max = mg_residual!(fine.r, fine, Val(true))
         cycles = cycle
         residual_max < tolerance && break
     end
     copyto!(s.PHI, fine.v)
     return cycles, residual_max
+end
+
+function mg_solve!(s, rhs; tolerance=1.0e-4, max_cycles=500, sweeps=2, omega=1.4)
+    levels = s.MG_CACHE[]
+    if levels === nothing
+        levels = mg_hierarchy(s, rhs)
+        s.MG_CACHE[] = levels
+    else
+        fine = first(levels)
+        copyto!(fine.v, s.PHI)
+        copyto!(fine.b, rhs)
+        mg_boundary!(fine.v, fine.nx, fine.ny)
+    end
+    return mg_solve_levels!(s, levels; tolerance, max_cycles, sweeps, omega)
 end
 
 function fs2!(s)
@@ -689,17 +759,21 @@ function write_puv(s, num)
     u, p, beta, xx, yy, dx, dy = s.U, s.P, s.BETA, s.XX, s.YY, s.DX, s.DY
     nstep = @sprintf("%04d", num % 10000)
     open("TEXTDATA/puv_field" * nstep * ".dat", "w") do f20
+        buffer = IOBuffer(sizehint=ig * jg * (8 * 13 + 1))
         for i in 1:ig, j in 1:jg
             vort = -((u[i + 1, j + 1, 1] + u[i - 1 + 1, j + 1, 1]) * 0.5 - (u[i + 1, j - 1 + 1, 1] + u[i - 1 + 1, j - 1 + 1, 1]) * 0.5) / dy[j + 4] +
                 ((u[i + 1, j + 1, 2] + u[i + 1, j - 1 + 1, 2]) * 0.5 - (u[i - 1 + 1, j + 1, 2] + u[i - 1 + 1, j - 1 + 1, 2]) * 0.5) / dx[i + 4]
-            println(f20,
-                fE(xx[i + 4], 13, 5), fE(yy[j + 4], 13, 5), fE(p[i + 5, j + 3], 13, 5),
-                fE((u[i + 1, j + 1, 1] + u[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5),
-                fE((u[i + 1, j + 1, 2] + u[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5),
-                fE((beta[i + 1, j + 1, 2] + beta[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5),
-                fE((beta[i + 1, j + 1, 1] + beta[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5),
-                fE(vort, 13, 5))
+            write_fE(buffer, xx[i + 4], 13, 5)
+            write_fE(buffer, yy[j + 4], 13, 5)
+            write_fE(buffer, p[i + 5, j + 3], 13, 5)
+            write_fE(buffer, (u[i + 1, j + 1, 1] + u[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5)
+            write_fE(buffer, (u[i + 1, j + 1, 2] + u[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5)
+            write_fE(buffer, (beta[i + 1, j + 1, 2] + beta[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5)
+            write_fE(buffer, (beta[i + 1, j + 1, 1] + beta[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5)
+            write_fE(buffer, vort, 13, 5)
+            write(buffer, '\n')
         end
+        write(f20, take!(buffer))
     end
 end
 

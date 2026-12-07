@@ -1,0 +1,1432 @@
+Airfoil simulation benchmark comparison
+Date: 2026-12-04T11:33:38.361
+Run name: cuda12_9_multigrid_v1
+Candidate source: /home/yuya_higuchi/dev/Airfoil_simulation/src/AirfoilSimulation_GPU.jl
+Saved baseline report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/baseline/benchmark.txt
+Candidate report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/cuda12_9_multigrid_v1/benchmark.txt
+
+Positive change percentages indicate the candidate is slower.
+
+=== Candidate versus saved baseline ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/baseline/benchmark.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 1
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        2.9%
+02 Allocate simulation arrays                               0.548 ms      0.526 ms        4.2%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.598 ms        7.5%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.237 ms      -22.9%
+05 First velocity predictor: fs0!                           0.235 ms       1.54 ms      -84.7%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      1.486 ms      -86.5%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      1.489 ms      -87.4%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      1.484 ms      -86.5%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.228 ms      -13.5%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.228 ms       -0.7%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.244 ms      -20.1%
+10 Periodic boundaries plus field output                   22.303 ms    136.582 ms      -83.7%
+11 Field output: write_puv                                  19.88 ms    137.026 ms      -85.5%
+12 Summary output: output.dat                               0.909 ms      0.858 ms        6.0%
+13 Restart output: seedout                                 14.878 ms     39.027 ms      -61.9%
+14 Restart input: seedin! (not called by main)             60.218 ms     61.486 ms       -2.1%
+15 Complete run: main()                                   5671.01 ms 318257.795 ms      -98.2%
+sequential / Allocate arrays                                0.768 ms      0.409 ms       87.8%
+sequential / Complete run                                5307.224 ms 317040.201 ms      -98.3%
+sequential / Create TEXTDATA directory                      0.018 ms      0.029 ms      -37.7%
+sequential / First predictor: fs0!                           0.23 ms      1.643 ms      -86.0%
+sequential / Initial UBC + field output                     12.05 ms     95.304 ms      -87.4%
+sequential / Later predictor: fs1!                         34.646 ms    315.396 ms      -89.0%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.638 ms        1.0%
+sequential / Other                                          3.575 ms      3.254 ms        9.9%
+sequential / Pressure solve: fs2!                        4250.156 ms 310720.056 ms      -98.6%
+sequential / Read setting.dat                               0.042 ms      0.033 ms       28.8%
+sequential / Restart output: seedout                       16.505 ms      27.01 ms      -38.9%
+sequential / Step UBC + periodic field output             961.348 ms   5738.781 ms      -83.2%
+sequential / Summary output: output                        27.242 ms    137.647 ms      -80.2%
+
+=== Candidate versus historical run: 20261115_213748_28thread/benchmark-20261115-213348.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/20261115_213748_28thread/benchmark-20261115-213348.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 28
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=50, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.007 ms      -11.1%
+02 Allocate simulation arrays                               0.548 ms      0.556 ms       -1.4%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.701 ms       -8.3%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.258 ms      -29.2%
+05 First velocity predictor: fs0!                           0.235 ms      0.659 ms      -64.3%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.649 ms      -69.2%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.252 ms      -21.6%
+10 Periodic boundaries plus field output                   22.303 ms    150.821 ms      -85.2%
+11 Field output: write_puv                                  19.88 ms    145.374 ms      -86.3%
+12 Summary output: output.dat                               0.909 ms      0.961 ms       -5.4%
+13 Restart output: seedout                                 14.878 ms     38.673 ms      -61.5%
+14 Restart input: seedin! (not called by main)             60.218 ms     71.188 ms      -15.4%
+15 Complete run: main()                                   5671.01 ms    38153.0 ms      -85.1%
+sequential / Complete run                                5307.224 ms  40620.309 ms      -86.9%
+
+=== Candidate versus historical run: 20261116_000701_1thread/benchmark-20261116-000701.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/20261116_000701_1thread/benchmark-20261116-000701.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 1
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=50, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        5.6%
+02 Allocate simulation arrays                               0.548 ms      0.478 ms       14.6%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.561 ms       14.7%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.214 ms      -14.7%
+05 First velocity predictor: fs0!                           0.235 ms      1.393 ms      -83.1%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      1.381 ms      -85.5%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.208 ms       -5.3%
+10 Periodic boundaries plus field output                   22.303 ms    128.806 ms      -82.7%
+11 Field output: write_puv                                  19.88 ms    128.812 ms      -84.6%
+12 Summary output: output.dat                               0.909 ms      0.824 ms       10.4%
+13 Restart output: seedout                                 14.878 ms     37.387 ms      -60.2%
+14 Restart input: seedin! (not called by main)             60.218 ms     60.395 ms       -0.3%
+15 Complete run: main()                                   5671.01 ms    48318.0 ms      -88.3%
+sequential / Complete run                                5307.224 ms  47838.357 ms      -88.9%
+
+=== Candidate versus historical run: 20261116_002846_16thread_P_only/benchmark-20261116-002846.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/20261116_002846_16thread_P_only/benchmark-20261116-002846.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 16
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=50, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        4.2%
+02 Allocate simulation arrays                               0.548 ms      0.478 ms       14.7%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.583 ms       10.4%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.231 ms      -20.7%
+05 First velocity predictor: fs0!                           0.235 ms      0.455 ms      -48.4%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.477 ms      -58.1%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.228 ms      -13.5%
+10 Periodic boundaries plus field output                   22.303 ms    127.537 ms      -82.5%
+11 Field output: write_puv                                  19.88 ms     127.35 ms      -84.4%
+12 Summary output: output.dat                               0.909 ms      0.859 ms        5.9%
+13 Restart output: seedout                                 14.878 ms      32.41 ms      -54.1%
+14 Restart input: seedin! (not called by main)             60.218 ms     62.479 ms       -3.6%
+15 Complete run: main()                                   5671.01 ms    22088.0 ms      -74.3%
+sequential / Complete run                                5307.224 ms  21966.248 ms      -75.8%
+
+=== Candidate versus historical run: adopting_julialike_syntax/benchmark.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/adopting_julialike_syntax/benchmark.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 1
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        3.9%
+02 Allocate simulation arrays                               0.548 ms      0.595 ms       -7.9%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.607 ms        6.0%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.236 ms      -22.5%
+05 First velocity predictor: fs0!                           0.235 ms      1.531 ms      -84.6%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      1.487 ms      -86.5%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms       1.49 ms      -87.4%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      1.485 ms      -86.5%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms       0.23 ms      -14.1%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.229 ms       -1.1%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.231 ms      -15.4%
+10 Periodic boundaries plus field output                   22.303 ms    133.151 ms      -83.3%
+11 Field output: write_puv                                  19.88 ms    133.802 ms      -85.1%
+12 Summary output: output.dat                               0.909 ms      0.868 ms        4.8%
+13 Restart output: seedout                                 14.878 ms      40.43 ms      -63.2%
+14 Restart input: seedin! (not called by main)             60.218 ms     61.351 ms       -1.8%
+15 Complete run: main()                                   5671.01 ms 130868.698 ms      -95.7%
+sequential / Allocate arrays                                0.768 ms      0.525 ms       46.2%
+sequential / Complete run                                5307.224 ms 129755.678 ms      -95.9%
+sequential / Create TEXTDATA directory                      0.018 ms      0.021 ms      -13.0%
+sequential / First predictor: fs0!                           0.23 ms      1.579 ms      -85.4%
+sequential / Initial UBC + field output                     12.05 ms     126.85 ms      -90.5%
+sequential / Later predictor: fs1!                         34.646 ms    321.293 ms      -89.2%
+sequential / Mesh generation: calbeta!                      0.644 ms       0.69 ms       -6.7%
+sequential / Other                                          3.575 ms      3.083 ms       16.0%
+sequential / Pressure solve: fs2!                        4250.156 ms  123553.55 ms      -96.6%
+sequential / Read setting.dat                               0.042 ms      0.035 ms       20.9%
+sequential / Restart output: seedout                       16.505 ms     25.465 ms      -35.2%
+sequential / Step UBC + periodic field output             961.348 ms   5587.476 ms      -82.8%
+sequential / Summary output: output                        27.242 ms    135.112 ms      -79.8%
+
+=== Candidate versus historical run: StandardArray_Polyester/benchmark.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/StandardArray_Polyester/benchmark.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 1
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        6.3%
+02 Allocate simulation arrays                               0.548 ms      0.512 ms        7.0%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.546 ms       17.8%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.225 ms      -18.9%
+05 First velocity predictor: fs0!                           0.235 ms      0.704 ms      -66.6%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.616 ms      -67.5%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.615 ms      -69.5%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.619 ms      -67.6%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.232 ms      -15.0%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms       0.23 ms       -1.3%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.225 ms      -13.3%
+10 Periodic boundaries plus field output                   22.303 ms    125.549 ms      -82.2%
+11 Field output: write_puv                                  19.88 ms    125.672 ms      -84.2%
+12 Summary output: output.dat                               0.909 ms       0.82 ms       10.9%
+13 Restart output: seedout                                 14.878 ms       37.3 ms      -60.1%
+14 Restart input: seedin! (not called by main)             60.218 ms     59.658 ms        0.9%
+15 Complete run: main()                                   5671.01 ms 110690.936 ms      -94.9%
+sequential / Allocate arrays                                0.768 ms      0.474 ms       61.9%
+sequential / Complete run                                5307.224 ms 112250.031 ms      -95.3%
+sequential / Create TEXTDATA directory                      0.018 ms      0.021 ms      -13.2%
+sequential / First predictor: fs0!                           0.23 ms      0.727 ms      -68.3%
+sequential / Initial UBC + field output                     12.05 ms     92.825 ms      -87.0%
+sequential / Later predictor: fs1!                         34.646 ms    128.983 ms      -73.1%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.632 ms        1.9%
+sequential / Other                                          3.575 ms      3.262 ms        9.6%
+sequential / Pressure solve: fs2!                        4250.156 ms 106576.757 ms      -96.0%
+sequential / Read setting.dat                               0.042 ms      0.032 ms       30.2%
+sequential / Restart output: seedout                       16.505 ms     23.162 ms      -28.7%
+sequential / Step UBC + periodic field output             961.348 ms   5291.779 ms      -81.8%
+sequential / Summary output: output                        27.242 ms    131.377 ms      -79.3%
+
+=== Candidate versus historical run: Abolish_OffsetArray_16T/benchmark.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/Abolish_OffsetArray_16T/benchmark.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 16
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        3.3%
+02 Allocate simulation arrays                               0.548 ms      0.506 ms        8.3%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.575 ms       11.7%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.231 ms      -20.9%
+05 First velocity predictor: fs0!                           0.235 ms      0.174 ms       35.5%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms       0.14 ms       42.6%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.136 ms       38.0%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.135 ms       48.2%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.237 ms      -16.5%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.237 ms       -4.3%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.234 ms      -16.7%
+10 Periodic boundaries plus field output                   22.303 ms     125.08 ms      -82.2%
+11 Field output: write_puv                                  19.88 ms    125.726 ms      -84.2%
+12 Summary output: output.dat                               0.909 ms      0.863 ms        5.4%
+13 Restart output: seedout                                 14.878 ms     32.862 ms      -54.7%
+14 Restart input: seedin! (not called by main)             60.218 ms     60.512 ms       -0.5%
+15 Complete run: main()                                   5671.01 ms   43234.32 ms      -86.9%
+sequential / Allocate arrays                                0.768 ms      0.411 ms       86.8%
+sequential / Complete run                                5307.224 ms  43958.319 ms      -87.9%
+sequential / Create TEXTDATA directory                      0.018 ms      0.021 ms      -12.3%
+sequential / First predictor: fs0!                           0.23 ms      1.645 ms      -86.0%
+sequential / Initial UBC + field output                     12.05 ms    115.583 ms      -89.6%
+sequential / Later predictor: fs1!                         34.646 ms    195.816 ms      -82.3%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.597 ms        7.9%
+sequential / Other                                          3.575 ms       3.27 ms        9.3%
+sequential / Pressure solve: fs2!                        4250.156 ms  36580.172 ms      -88.4%
+sequential / Read setting.dat                               0.042 ms      0.033 ms       29.1%
+sequential / Restart output: seedout                       16.505 ms     27.863 ms      -40.8%
+sequential / Step UBC + periodic field output             961.348 ms   6903.738 ms      -86.1%
+sequential / Summary output: output                        27.242 ms    129.171 ms      -78.9%
+
+=== Candidate versus historical run: MultiGrid_01_16T/benchmark.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/MultiGrid_01_16T/benchmark.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 16
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        3.8%
+02 Allocate simulation arrays                               0.548 ms      0.506 ms        8.3%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.568 ms       13.2%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.239 ms      -23.6%
+05 First velocity predictor: fs0!                           0.235 ms       0.17 ms       38.6%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.135 ms       48.6%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.137 ms       37.3%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.136 ms       47.7%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.232 ms      -14.9%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.234 ms       -2.9%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.232 ms      -15.9%
+10 Periodic boundaries plus field output                   22.303 ms    124.924 ms      -82.1%
+11 Field output: write_puv                                  19.88 ms    129.238 ms      -84.6%
+12 Summary output: output.dat                               0.909 ms      0.854 ms        6.4%
+13 Restart output: seedout                                 14.878 ms     30.812 ms      -51.7%
+14 Restart input: seedin! (not called by main)             60.218 ms     63.534 ms       -5.2%
+15 Complete run: main()                                   5671.01 ms  11574.747 ms      -51.0%
+sequential / Allocate arrays                                0.768 ms      0.455 ms       68.9%
+sequential / Complete run                                5307.224 ms  11687.413 ms      -54.6%
+sequential / Create TEXTDATA directory                      0.018 ms      0.021 ms      -11.0%
+sequential / First predictor: fs0!                           0.23 ms      3.671 ms      -93.7%
+sequential / Initial UBC + field output                     12.05 ms    108.574 ms      -88.9%
+sequential / Later predictor: fs1!                         34.646 ms    156.131 ms      -77.8%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.604 ms        6.7%
+sequential / Other                                          3.575 ms      2.053 ms       74.2%
+sequential / Pressure solve: fs2!                        4250.156 ms   4770.111 ms      -10.9%
+sequential / Read setting.dat                               0.042 ms      0.033 ms       28.9%
+sequential / Restart output: seedout                       16.505 ms     27.793 ms      -40.6%
+sequential / Step UBC + periodic field output             961.348 ms   6493.646 ms      -85.2%
+sequential / Summary output: output                        27.242 ms    124.323 ms      -78.1%
+
+=== Candidate versus historical run: MultiGrid_01_1T/benchmark.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/MultiGrid_01_1T/benchmark.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 1
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        1.6%
+02 Allocate simulation arrays                               0.548 ms      0.596 ms       -8.1%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.571 ms       12.6%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.243 ms      -24.9%
+05 First velocity predictor: fs0!                           0.235 ms      0.732 ms      -67.9%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.632 ms      -68.3%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.629 ms      -70.2%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.634 ms      -68.4%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.244 ms      -19.2%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.238 ms       -4.7%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.244 ms      -20.2%
+10 Periodic boundaries plus field output                   22.303 ms    136.581 ms      -83.7%
+11 Field output: write_puv                                  19.88 ms    137.145 ms      -85.5%
+12 Summary output: output.dat                               0.909 ms      0.864 ms        5.3%
+13 Restart output: seedout                                 14.878 ms      37.14 ms      -59.9%
+14 Restart input: seedin! (not called by main)             60.218 ms     66.302 ms       -9.2%
+15 Complete run: main()                                   5671.01 ms   9973.553 ms      -43.1%
+sequential / Allocate arrays                                0.768 ms      0.602 ms       27.7%
+sequential / Complete run                                5307.224 ms  10006.425 ms      -47.0%
+sequential / Create TEXTDATA directory                      0.018 ms      0.033 ms      -43.9%
+sequential / First predictor: fs0!                           0.23 ms      0.729 ms      -68.4%
+sequential / Initial UBC + field output                     12.05 ms    107.975 ms      -88.8%
+sequential / Later predictor: fs1!                         34.646 ms    134.473 ms      -74.2%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.637 ms        1.0%
+sequential / Other                                          3.575 ms      3.072 ms       16.4%
+sequential / Pressure solve: fs2!                        4250.156 ms   3893.654 ms        9.2%
+sequential / Read setting.dat                               0.042 ms      0.037 ms       12.4%
+sequential / Restart output: seedout                       16.505 ms      26.27 ms      -37.2%
+sequential / Step UBC + periodic field output             961.348 ms   5700.976 ms      -83.1%
+sequential / Summary output: output                        27.242 ms    137.967 ms      -80.3%
+
+=== Candidate versus historical run: MultiGrid_01_28T/benchmark.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/MultiGrid_01_28T/benchmark.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 28
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        2.2%
+02 Allocate simulation arrays                               0.548 ms      0.588 ms       -6.8%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.577 ms       11.4%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.246 ms      -25.8%
+05 First velocity predictor: fs0!                           0.235 ms       0.42 ms      -44.0%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms        0.3 ms      -33.3%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.368 ms      -49.0%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.199 ms        0.8%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.248 ms      -20.5%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.248 ms       -8.6%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.249 ms      -21.8%
+10 Periodic boundaries plus field output                   22.303 ms    136.768 ms      -83.7%
+11 Field output: write_puv                                  19.88 ms    132.217 ms      -85.0%
+12 Summary output: output.dat                               0.909 ms      0.876 ms        3.8%
+13 Restart output: seedout                                 14.878 ms     37.848 ms      -60.7%
+14 Restart input: seedin! (not called by main)             60.218 ms     63.512 ms       -5.2%
+15 Complete run: main()                                   5671.01 ms  18193.896 ms      -68.8%
+sequential / Allocate arrays                                0.768 ms      0.606 ms       26.8%
+sequential / Complete run                                5307.224 ms  19738.624 ms      -73.1%
+sequential / Create TEXTDATA directory                      0.018 ms      0.023 ms      -21.5%
+sequential / First predictor: fs0!                           0.23 ms      9.281 ms      -97.5%
+sequential / Initial UBC + field output                     12.05 ms      91.89 ms      -86.9%
+sequential / Later predictor: fs1!                         34.646 ms    348.789 ms      -90.1%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.653 ms       -1.4%
+sequential / Other                                          3.575 ms      3.451 ms        3.6%
+sequential / Pressure solve: fs2!                        4250.156 ms  12100.408 ms      -64.9%
+sequential / Read setting.dat                               0.042 ms      0.066 ms      -36.2%
+sequential / Restart output: seedout                       16.505 ms     29.452 ms      -44.0%
+sequential / Step UBC + periodic field output             961.348 ms   7020.775 ms      -86.3%
+sequential / Summary output: output                        27.242 ms    133.229 ms      -79.6%
+
+=== Candidate versus historical run: MultiGrid_02_16T/benchmark.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/MultiGrid_02_16T/benchmark.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 16
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        2.2%
+02 Allocate simulation arrays                               0.548 ms      0.508 ms        7.9%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.562 ms       14.5%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.235 ms      -22.2%
+05 First velocity predictor: fs0!                           0.235 ms       0.17 ms       38.4%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.156 ms       28.1%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.156 ms       19.9%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.156 ms       28.5%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms       0.24 ms      -17.6%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.245 ms       -7.6%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.241 ms      -19.0%
+10 Periodic boundaries plus field output                   22.303 ms     87.319 ms      -74.5%
+11 Field output: write_puv                                  19.88 ms     84.464 ms      -76.5%
+12 Summary output: output.dat                               0.909 ms      0.849 ms        7.1%
+13 Restart output: seedout                                 14.878 ms      37.34 ms      -60.2%
+14 Restart input: seedin! (not called by main)             60.218 ms     64.402 ms       -6.5%
+15 Complete run: main()                                   5671.01 ms  10054.863 ms      -43.6%
+sequential / Allocate arrays                                0.768 ms      0.463 ms       66.0%
+sequential / Complete run                                5307.224 ms   9769.735 ms      -45.7%
+sequential / Create TEXTDATA directory                      0.018 ms      0.098 ms      -81.3%
+sequential / First predictor: fs0!                           0.23 ms      2.151 ms      -89.3%
+sequential / Initial UBC + field output                     12.05 ms     63.949 ms      -81.2%
+sequential / Later predictor: fs1!                         34.646 ms      73.51 ms      -52.9%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.584 ms       10.2%
+sequential / Other                                          3.575 ms      2.269 ms       57.6%
+sequential / Pressure solve: fs2!                        4250.156 ms   4780.544 ms      -11.1%
+sequential / Read setting.dat                               0.042 ms      0.034 ms       22.9%
+sequential / Restart output: seedout                       16.505 ms     24.692 ms      -33.2%
+sequential / Step UBC + periodic field output             961.348 ms   4749.796 ms      -79.8%
+sequential / Summary output: output                        27.242 ms     71.646 ms      -62.0%
+
+=== Candidate versus historical run: MultiGrid_02_1T/benchmark.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/MultiGrid_02_1T/benchmark.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 1
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        4.3%
+02 Allocate simulation arrays                               0.548 ms      0.513 ms        6.8%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.559 ms       15.0%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.235 ms      -22.2%
+05 First velocity predictor: fs0!                           0.235 ms      0.712 ms      -67.0%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.628 ms      -68.2%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.626 ms      -70.1%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.638 ms      -68.6%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.231 ms      -14.4%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.236 ms       -3.8%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.247 ms      -21.2%
+10 Periodic boundaries plus field output                   22.303 ms     98.592 ms      -77.4%
+11 Field output: write_puv                                  19.88 ms     99.931 ms      -80.1%
+12 Summary output: output.dat                               0.909 ms      0.873 ms        4.2%
+13 Restart output: seedout                                 14.878 ms     41.244 ms      -63.9%
+14 Restart input: seedin! (not called by main)             60.218 ms     61.695 ms       -2.4%
+15 Complete run: main()                                   5671.01 ms   7219.183 ms      -21.4%
+sequential / Allocate arrays                                0.768 ms      0.445 ms       72.6%
+sequential / Complete run                                5307.224 ms   7210.554 ms      -26.4%
+sequential / Create TEXTDATA directory                      0.018 ms      0.019 ms       -5.7%
+sequential / First predictor: fs0!                           0.23 ms       0.87 ms      -73.6%
+sequential / Initial UBC + field output                     12.05 ms      48.94 ms      -75.4%
+sequential / Later predictor: fs1!                         34.646 ms    126.908 ms      -72.7%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.655 ms       -1.7%
+sequential / Other                                          3.575 ms      2.212 ms       61.6%
+sequential / Pressure solve: fs2!                        4250.156 ms   3444.404 ms       23.4%
+sequential / Read setting.dat                               0.042 ms      0.033 ms       28.1%
+sequential / Restart output: seedout                       16.505 ms     24.699 ms      -33.2%
+sequential / Step UBC + periodic field output             961.348 ms   3423.649 ms      -71.9%
+sequential / Summary output: output                        27.242 ms    137.719 ms      -80.2%
+
+=== Candidate versus historical run: MultiGrid_03_4T/benchmark.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/MultiGrid_03_4T/benchmark.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        1.9%
+02 Allocate simulation arrays                               0.548 ms      0.507 ms        8.1%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.574 ms       12.0%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.178 ms        2.9%
+05 First velocity predictor: fs0!                           0.235 ms      0.193 ms       21.6%
+06 First pressure solve: fs2! (multigrid cycles=108)      123.482 ms      27.68 ms      346.1%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.172 ms       16.3%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.174 ms        7.9%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.172 ms       16.4%
+08a Later pressure solve: fs2! at NUM=2 (multigrid cycles=127)    148.436 ms     31.975 ms      364.2%
+08b Later pressure solve: fs2! at NUM=100 (multigrid cycles=19)     25.699 ms      5.013 ms      412.7%
+08c Later pressure solve: fs2! at NUM=200 (multigrid cycles=20)     29.942 ms      5.216 ms      474.0%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.176 ms       12.1%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.188 ms       20.7%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.181 ms        7.5%
+10 Periodic boundaries plus field output                   22.303 ms     18.518 ms       20.4%
+11 Field output: write_puv                                  19.88 ms     18.398 ms        8.1%
+12 Summary output: output.dat                               0.909 ms      0.873 ms        4.1%
+13 Restart output: seedout                                 14.878 ms     12.923 ms       15.1%
+14 Restart input: seedin! (not called by main)             60.218 ms     62.502 ms       -3.7%
+15 Complete run: main()                                   5671.01 ms   1717.834 ms      230.1%
+sequential / Allocate arrays                                0.768 ms      0.531 ms       44.6%
+sequential / Complete run                                5307.224 ms    1751.01 ms      203.1%
+sequential / Create TEXTDATA directory                      0.018 ms      0.021 ms      -13.1%
+sequential / First predictor: fs0!                           0.23 ms      3.526 ms      -93.5%
+sequential / Initial UBC + field output                     12.05 ms     11.474 ms        5.0%
+sequential / Later predictor: fs1!                         34.646 ms      25.16 ms       37.7%
+sequential / Mesh generation: calbeta!                      0.644 ms       0.67 ms       -4.0%
+sequential / Other                                          3.575 ms      1.223 ms      192.4%
+sequential / Pressure solve: fs2!                        4250.156 ms    853.788 ms      397.8%
+sequential / Read setting.dat                               0.042 ms      0.034 ms       23.4%
+sequential / Restart output: seedout                       16.505 ms     14.272 ms       15.6%
+sequential / Step UBC + periodic field output             961.348 ms    814.475 ms       18.0%
+sequential / Summary output: output                        27.242 ms     25.835 ms        5.4%
+
+=== Candidate versus historical run: benchmark-20261130-001148.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-001148.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 1
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        1.8%
+02 Allocate simulation arrays                               0.548 ms      0.537 ms        2.0%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.585 ms        9.9%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.173 ms        5.8%
+05 First velocity predictor: fs0!                           0.235 ms      0.717 ms      -67.2%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.634 ms      -68.4%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.635 ms      -70.5%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.687 ms      -70.8%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.196 ms        0.9%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.189 ms       20.0%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.191 ms        2.3%
+10 Periodic boundaries plus field output                   22.303 ms     19.439 ms       14.7%
+11 Field output: write_puv                                  19.88 ms     18.841 ms        5.5%
+12 Summary output: output.dat                               0.909 ms       0.89 ms        2.2%
+13 Restart output: seedout                                 14.878 ms     13.306 ms       11.8%
+14 Restart input: seedin! (not called by main)             60.218 ms     63.114 ms       -4.6%
+15 Complete run: main()                                   5671.01 ms    4467.38 ms       26.9%
+sequential / Allocate arrays                                0.768 ms      6.626 ms      -88.4%
+sequential / Complete run                                5307.224 ms   4518.331 ms       17.5%
+sequential / Create TEXTDATA directory                      0.018 ms      0.018 ms       -0.3%
+sequential / First predictor: fs0!                           0.23 ms      0.707 ms      -67.5%
+sequential / Initial UBC + field output                     12.05 ms     11.185 ms        7.7%
+sequential / Later predictor: fs1!                         34.646 ms    128.979 ms      -73.1%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.603 ms        6.8%
+sequential / Other                                          3.575 ms      3.177 ms       12.5%
+sequential / Pressure solve: fs2!                        4250.156 ms   3476.679 ms       22.2%
+sequential / Read setting.dat                               0.042 ms       0.04 ms        4.9%
+sequential / Restart output: seedout                       16.505 ms     14.008 ms       17.8%
+sequential / Step UBC + periodic field output             961.348 ms    849.587 ms       13.2%
+sequential / Summary output: output                        27.242 ms     26.721 ms        2.0%
+
+=== Candidate versus historical run: benchmark-20261130-001231.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-001231.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 16
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        0.7%
+02 Allocate simulation arrays                               0.548 ms      0.543 ms        0.9%
+03 Mesh and airfoil: calbeta!                               0.643 ms       0.58 ms       10.9%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms       0.19 ms       -3.7%
+05 First velocity predictor: fs0!                           0.235 ms      0.171 ms       37.1%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.144 ms       38.7%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.164 ms       14.6%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.153 ms       31.3%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.188 ms        4.7%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.187 ms       21.3%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.193 ms        0.9%
+10 Periodic boundaries plus field output                   22.303 ms     18.644 ms       19.6%
+11 Field output: write_puv                                  19.88 ms     18.432 ms        7.9%
+12 Summary output: output.dat                               0.909 ms      0.877 ms        3.6%
+13 Restart output: seedout                                 14.878 ms     13.051 ms       14.0%
+14 Restart input: seedin! (not called by main)             60.218 ms     61.217 ms       -1.6%
+15 Complete run: main()                                   5671.01 ms   6019.775 ms       -5.8%
+sequential / Allocate arrays                                0.768 ms      0.638 ms       20.3%
+sequential / Complete run                                5307.224 ms   5983.256 ms      -11.3%
+sequential / Create TEXTDATA directory                      0.018 ms       0.02 ms       -7.8%
+sequential / First predictor: fs0!                           0.23 ms      4.201 ms      -94.5%
+sequential / Initial UBC + field output                     12.05 ms     11.182 ms        7.8%
+sequential / Later predictor: fs1!                         34.646 ms     30.019 ms       15.4%
+sequential / Mesh generation: calbeta!                      0.644 ms       0.64 ms        0.7%
+sequential / Other                                          3.575 ms      2.955 ms       21.0%
+sequential / Pressure solve: fs2!                        4250.156 ms   4764.419 ms      -10.8%
+sequential / Read setting.dat                               0.042 ms      0.051 ms      -18.0%
+sequential / Restart output: seedout                       16.505 ms     17.277 ms       -4.5%
+sequential / Step UBC + periodic field output             961.348 ms   1126.004 ms      -14.6%
+sequential / Summary output: output                        27.242 ms      25.85 ms        5.4%
+
+=== Candidate versus historical run: benchmark-20261130-001431.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-001431.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 1
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        1.6%
+02 Allocate simulation arrays                               0.548 ms      0.545 ms        0.5%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.579 ms       11.1%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.178 ms        2.5%
+05 First velocity predictor: fs0!                           0.235 ms      0.719 ms      -67.3%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.655 ms      -69.4%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.642 ms      -70.8%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms       0.65 ms      -69.1%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.195 ms        1.4%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.189 ms       19.8%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.191 ms        2.1%
+10 Periodic boundaries plus field output                   22.303 ms     19.127 ms       16.6%
+11 Field output: write_puv                                  19.88 ms     18.673 ms        6.5%
+12 Summary output: output.dat                               0.909 ms      0.932 ms       -2.4%
+13 Restart output: seedout                                 14.878 ms     13.168 ms       13.0%
+14 Restart input: seedin! (not called by main)             60.218 ms     61.526 ms       -2.1%
+15 Complete run: main()                                   5671.01 ms   4487.992 ms       26.4%
+sequential / Allocate arrays                                0.768 ms      7.523 ms      -89.8%
+sequential / Complete run                                5307.224 ms    4515.62 ms       17.5%
+sequential / Create TEXTDATA directory                      0.018 ms      0.021 ms      -12.2%
+sequential / First predictor: fs0!                           0.23 ms      0.726 ms      -68.3%
+sequential / Initial UBC + field output                     12.05 ms     11.381 ms        5.9%
+sequential / Later predictor: fs1!                         34.646 ms    132.436 ms      -73.8%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.635 ms        1.3%
+sequential / Other                                          3.575 ms      3.374 ms        6.0%
+sequential / Pressure solve: fs2!                        4250.156 ms   3464.895 ms       22.7%
+sequential / Read setting.dat                               0.042 ms      0.033 ms       26.0%
+sequential / Restart output: seedout                       16.505 ms     14.405 ms       14.6%
+sequential / Step UBC + periodic field output             961.348 ms    852.926 ms       12.7%
+sequential / Summary output: output                        27.242 ms     27.264 ms       -0.1%
+
+=== Candidate versus historical run: benchmark-20261130-001516.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-001516.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 16
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        0.2%
+02 Allocate simulation arrays                               0.548 ms      0.573 ms       -4.4%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.577 ms       11.4%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.189 ms       -3.2%
+05 First velocity predictor: fs0!                           0.235 ms      0.185 ms       27.2%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.146 ms       37.3%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.146 ms       28.3%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.155 ms       29.6%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.195 ms        1.3%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.195 ms       16.2%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.198 ms       -1.6%
+10 Periodic boundaries plus field output                   22.303 ms     19.056 ms       17.0%
+11 Field output: write_puv                                  19.88 ms     18.892 ms        5.2%
+12 Summary output: output.dat                               0.909 ms      0.879 ms        3.5%
+13 Restart output: seedout                                 14.878 ms     13.047 ms       14.0%
+14 Restart input: seedin! (not called by main)             60.218 ms     61.337 ms       -1.8%
+15 Complete run: main()                                   5671.01 ms   4547.037 ms       24.7%
+sequential / Allocate arrays                                0.768 ms      0.526 ms       45.9%
+sequential / Complete run                                5307.224 ms   4495.656 ms       18.1%
+sequential / Create TEXTDATA directory                      0.018 ms      0.022 ms      -15.1%
+sequential / First predictor: fs0!                           0.23 ms      6.021 ms      -96.2%
+sequential / Initial UBC + field output                     12.05 ms     11.411 ms        5.6%
+sequential / Later predictor: fs1!                         34.646 ms     29.479 ms       17.5%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.604 ms        6.7%
+sequential / Other                                          3.575 ms      3.124 ms       14.4%
+sequential / Pressure solve: fs2!                        4250.156 ms   3234.105 ms       31.4%
+sequential / Read setting.dat                               0.042 ms      0.035 ms       19.7%
+sequential / Restart output: seedout                       16.505 ms     17.889 ms       -7.7%
+sequential / Step UBC + periodic field output             961.348 ms   1165.744 ms      -17.5%
+sequential / Summary output: output                        27.242 ms     26.697 ms        2.0%
+
+=== Candidate versus historical run: benchmark-20261130-001623.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-001623.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 8
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        1.8%
+02 Allocate simulation arrays                               0.548 ms       0.57 ms       -3.9%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.585 ms        9.8%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.193 ms       -5.1%
+05 First velocity predictor: fs0!                           0.235 ms      0.168 ms       39.9%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.174 ms       14.7%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.144 ms       30.2%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.138 ms       44.9%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.196 ms        0.7%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.195 ms       16.4%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.194 ms        0.4%
+10 Periodic boundaries plus field output                   22.303 ms     20.104 ms       10.9%
+11 Field output: write_puv                                  19.88 ms     18.699 ms        6.3%
+12 Summary output: output.dat                               0.909 ms      0.919 ms       -1.0%
+13 Restart output: seedout                                 14.878 ms      13.98 ms        6.4%
+14 Restart input: seedin! (not called by main)             60.218 ms       62.6 ms       -3.8%
+15 Complete run: main()                                   5671.01 ms   3747.906 ms       51.3%
+sequential / Allocate arrays                                0.768 ms      0.467 ms       64.5%
+sequential / Complete run                                5307.224 ms   3814.775 ms       39.1%
+sequential / Create TEXTDATA directory                      0.018 ms      0.021 ms      -11.8%
+sequential / First predictor: fs0!                           0.23 ms      4.716 ms      -95.1%
+sequential / Initial UBC + field output                     12.05 ms     11.807 ms        2.1%
+sequential / Later predictor: fs1!                         34.646 ms     26.652 ms       30.0%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.594 ms        8.4%
+sequential / Other                                          3.575 ms      3.802 ms       -6.0%
+sequential / Pressure solve: fs2!                        4250.156 ms   2737.667 ms       55.2%
+sequential / Read setting.dat                               0.042 ms      0.035 ms       18.4%
+sequential / Restart output: seedout                       16.505 ms     17.142 ms       -3.7%
+sequential / Step UBC + periodic field output             961.348 ms    984.975 ms       -2.4%
+sequential / Summary output: output                        27.242 ms     26.896 ms        1.3%
+
+=== Candidate versus historical run: benchmark-20261130-001658.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-001658.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        1.7%
+02 Allocate simulation arrays                               0.548 ms      0.539 ms        1.7%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.599 ms        7.3%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.186 ms       -1.7%
+05 First velocity predictor: fs0!                           0.235 ms      0.216 ms        9.0%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.181 ms       10.6%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.178 ms        5.1%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.181 ms       10.7%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.193 ms        2.4%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.194 ms       17.0%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.194 ms        0.5%
+10 Periodic boundaries plus field output                   22.303 ms     19.208 ms       16.1%
+11 Field output: write_puv                                  19.88 ms     18.809 ms        5.7%
+12 Summary output: output.dat                               0.909 ms      0.907 ms        0.3%
+13 Restart output: seedout                                 14.878 ms     13.253 ms       12.3%
+14 Restart input: seedin! (not called by main)             60.218 ms     63.153 ms       -4.6%
+15 Complete run: main()                                   5671.01 ms    3333.62 ms       70.1%
+sequential / Allocate arrays                                0.768 ms      0.491 ms       56.4%
+sequential / Complete run                                5307.224 ms   3394.267 ms       56.4%
+sequential / Create TEXTDATA directory                      0.018 ms       0.02 ms       -7.6%
+sequential / First predictor: fs0!                           0.23 ms      0.267 ms      -13.8%
+sequential / Initial UBC + field output                     12.05 ms     13.144 ms       -8.3%
+sequential / Later predictor: fs1!                         34.646 ms     29.891 ms       15.9%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.608 ms        6.0%
+sequential / Other                                          3.575 ms       3.01 ms       18.8%
+sequential / Pressure solve: fs2!                        4250.156 ms   2419.516 ms       75.7%
+sequential / Read setting.dat                               0.042 ms      0.035 ms       18.6%
+sequential / Restart output: seedout                       16.505 ms     14.635 ms       12.8%
+sequential / Step UBC + periodic field output             961.348 ms    885.782 ms        8.5%
+sequential / Summary output: output                        27.242 ms     26.868 ms        1.4%
+
+=== Candidate versus historical run: benchmark-20261130-001731.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-001731.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 2
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        2.4%
+02 Allocate simulation arrays                               0.548 ms      0.551 ms       -0.5%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.582 ms       10.5%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.178 ms        2.8%
+05 First velocity predictor: fs0!                           0.235 ms      0.331 ms      -29.0%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.294 ms      -31.9%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.294 ms      -36.2%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.302 ms      -33.6%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.195 ms        1.5%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.184 ms       23.1%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.188 ms        3.6%
+10 Periodic boundaries plus field output                   22.303 ms     19.259 ms       15.8%
+11 Field output: write_puv                                  19.88 ms     18.823 ms        5.6%
+12 Summary output: output.dat                               0.909 ms      0.886 ms        2.7%
+13 Restart output: seedout                                 14.878 ms     13.129 ms       13.3%
+14 Restart input: seedin! (not called by main)             60.218 ms     63.113 ms       -4.6%
+15 Complete run: main()                                   5671.01 ms   3866.699 ms       46.7%
+sequential / Allocate arrays                                0.768 ms       0.56 ms       37.2%
+sequential / Complete run                                5307.224 ms   3872.055 ms       37.1%
+sequential / Create TEXTDATA directory                      0.018 ms      0.026 ms      -30.5%
+sequential / First predictor: fs0!                           0.23 ms      0.361 ms      -36.2%
+sequential / Initial UBC + field output                     12.05 ms     11.741 ms        2.6%
+sequential / Later predictor: fs1!                         34.646 ms     52.859 ms      -34.5%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.719 ms      -10.5%
+sequential / Other                                          3.575 ms      2.941 ms       21.6%
+sequential / Pressure solve: fs2!                        4250.156 ms   2922.734 ms       45.4%
+sequential / Read setting.dat                               0.042 ms       0.04 ms        6.1%
+sequential / Restart output: seedout                       16.505 ms     14.174 ms       16.4%
+sequential / Step UBC + periodic field output             961.348 ms    839.247 ms       14.5%
+sequential / Summary output: output                        27.242 ms     26.655 ms        2.2%
+
+=== Candidate versus historical run: benchmark-20261130-001815.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-001815.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 28
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        0.9%
+02 Allocate simulation arrays                               0.548 ms      0.537 ms        2.0%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.598 ms        7.4%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.203 ms       -9.9%
+05 First velocity predictor: fs0!                           0.235 ms      0.175 ms       34.5%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.342 ms      -41.5%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.168 ms       11.6%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.154 ms       30.6%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.191 ms        3.3%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.198 ms       14.7%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.206 ms       -5.3%
+10 Periodic boundaries plus field output                   22.303 ms     18.638 ms       19.7%
+11 Field output: write_puv                                  19.88 ms     18.255 ms        8.9%
+12 Summary output: output.dat                               0.909 ms      0.919 ms       -1.0%
+13 Restart output: seedout                                 14.878 ms     13.484 ms       10.3%
+14 Restart input: seedin! (not called by main)             60.218 ms     60.558 ms       -0.6%
+15 Complete run: main()                                   5671.01 ms   7658.682 ms      -26.0%
+sequential / Allocate arrays                                0.768 ms      0.453 ms       69.5%
+sequential / Complete run                                5307.224 ms   8550.377 ms      -37.9%
+sequential / Create TEXTDATA directory                      0.018 ms      0.023 ms      -20.5%
+sequential / First predictor: fs0!                           0.23 ms      4.303 ms      -94.6%
+sequential / Initial UBC + field output                     12.05 ms     11.328 ms        6.4%
+sequential / Later predictor: fs1!                         34.646 ms    204.269 ms      -83.0%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.616 ms        4.6%
+sequential / Other                                          3.575 ms      3.616 ms       -1.1%
+sequential / Pressure solve: fs2!                        4250.156 ms   6742.189 ms      -37.0%
+sequential / Read setting.dat                               0.042 ms      0.043 ms       -2.5%
+sequential / Restart output: seedout                       16.505 ms     15.127 ms        9.1%
+sequential / Step UBC + periodic field output             961.348 ms   1541.444 ms      -37.6%
+sequential / Summary output: output                        27.242 ms     26.966 ms        1.0%
+
+=== Candidate versus historical run: benchmark-20261130-001919.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-001919.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 28
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms       -1.0%
+02 Allocate simulation arrays                               0.548 ms       0.57 ms       -3.9%
+03 Mesh and airfoil: calbeta!                               0.643 ms       0.59 ms        9.0%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.191 ms       -4.1%
+05 First velocity predictor: fs0!                           0.235 ms      0.155 ms       52.1%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.349 ms      -42.6%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.153 ms       22.2%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.435 ms      -53.8%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.198 ms       -0.3%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.197 ms       14.8%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.204 ms       -4.3%
+10 Periodic boundaries plus field output                   22.303 ms     19.327 ms       15.4%
+11 Field output: write_puv                                  19.88 ms     18.944 ms        4.9%
+12 Summary output: output.dat                               0.909 ms      0.878 ms        3.6%
+13 Restart output: seedout                                 14.878 ms     13.186 ms       12.8%
+14 Restart input: seedin! (not called by main)             60.218 ms     66.438 ms       -9.4%
+15 Complete run: main()                                   5671.01 ms   8494.494 ms      -33.2%
+sequential / Allocate arrays                                0.768 ms       0.52 ms       47.6%
+sequential / Complete run                                5307.224 ms   8680.425 ms      -38.9%
+sequential / Create TEXTDATA directory                      0.018 ms      0.021 ms      -11.1%
+sequential / First predictor: fs0!                           0.23 ms     10.613 ms      -97.8%
+sequential / Initial UBC + field output                     12.05 ms     12.693 ms       -5.1%
+sequential / Later predictor: fs1!                         34.646 ms     556.46 ms      -93.8%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.745 ms      -13.5%
+sequential / Other                                          3.575 ms      3.924 ms       -8.9%
+sequential / Pressure solve: fs2!                        4250.156 ms   6543.643 ms      -35.0%
+sequential / Read setting.dat                               0.042 ms      0.036 ms       17.8%
+sequential / Restart output: seedout                       16.505 ms     16.429 ms        0.5%
+sequential / Step UBC + periodic field output             961.348 ms   1507.704 ms      -36.2%
+sequential / Summary output: output                        27.242 ms     27.636 ms       -1.4%
+
+=== Candidate versus historical run: benchmark-20261130-002242.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-002242.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms       -1.1%
+02 Allocate simulation arrays                               0.548 ms      0.529 ms        3.6%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.578 ms       11.1%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.194 ms       -5.9%
+05 First velocity predictor: fs0!                           0.235 ms      0.203 ms       16.1%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.183 ms        9.3%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.187 ms        0.2%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.175 ms       14.4%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.187 ms        5.4%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.185 ms       22.6%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.213 ms       -8.5%
+10 Periodic boundaries plus field output                   22.303 ms     18.931 ms       17.8%
+11 Field output: write_puv                                  19.88 ms     18.872 ms        5.3%
+12 Summary output: output.dat                               0.909 ms      0.878 ms        3.6%
+13 Restart output: seedout                                 14.878 ms     13.108 ms       13.5%
+14 Restart input: seedin! (not called by main)             60.218 ms     70.851 ms      -15.0%
+15 Complete run: main()                                   5671.01 ms   3321.965 ms       70.7%
+sequential / Allocate arrays                                0.768 ms      0.452 ms       70.0%
+sequential / Complete run                                5307.224 ms   3302.364 ms       60.7%
+sequential / Create TEXTDATA directory                      0.018 ms       0.02 ms       -6.2%
+sequential / First predictor: fs0!                           0.23 ms      0.298 ms      -22.8%
+sequential / Initial UBC + field output                     12.05 ms     11.913 ms        1.1%
+sequential / Later predictor: fs1!                         34.646 ms     30.231 ms       14.6%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.661 ms       -2.5%
+sequential / Other                                          3.575 ms      2.785 ms       28.4%
+sequential / Pressure solve: fs2!                        4250.156 ms   2383.341 ms       78.3%
+sequential / Read setting.dat                               0.042 ms      0.036 ms       15.1%
+sequential / Restart output: seedout                       16.505 ms     14.641 ms       12.7%
+sequential / Step UBC + periodic field output             961.348 ms    831.725 ms       15.6%
+sequential / Summary output: output                        27.242 ms     26.261 ms        3.7%
+
+=== Candidate versus historical run: benchmark-20261130-002345.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-002345.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        3.2%
+02 Allocate simulation arrays                               0.548 ms      0.535 ms        2.4%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.568 ms       13.2%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.182 ms        0.3%
+05 First velocity predictor: fs0!                           0.235 ms      0.198 ms       19.0%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.186 ms        7.5%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.187 ms        0.2%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.179 ms       12.1%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.189 ms        4.4%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.183 ms       23.8%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.197 ms       -0.8%
+10 Periodic boundaries plus field output                   22.303 ms     19.273 ms       15.7%
+11 Field output: write_puv                                  19.88 ms     19.007 ms        4.6%
+12 Summary output: output.dat                               0.909 ms      0.893 ms        1.8%
+13 Restart output: seedout                                 14.878 ms     13.182 ms       12.9%
+14 Restart input: seedin! (not called by main)             60.218 ms      61.72 ms       -2.4%
+15 Complete run: main()                                   5671.01 ms   3391.352 ms       67.2%
+sequential / Allocate arrays                                0.768 ms      0.509 ms       51.0%
+sequential / Complete run                                5307.224 ms    3470.66 ms       52.9%
+sequential / Create TEXTDATA directory                      0.018 ms       0.02 ms       -6.7%
+sequential / First predictor: fs0!                           0.23 ms      0.259 ms      -11.0%
+sequential / Initial UBC + field output                     12.05 ms     11.258 ms        7.0%
+sequential / Later predictor: fs1!                         34.646 ms     29.588 ms       17.1%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.612 ms        5.2%
+sequential / Other                                          3.575 ms      2.707 ms       32.0%
+sequential / Pressure solve: fs2!                        4250.156 ms   2524.768 ms       68.3%
+sequential / Read setting.dat                               0.042 ms      0.069 ms      -39.4%
+sequential / Restart output: seedout                       16.505 ms     14.275 ms       15.6%
+sequential / Step UBC + periodic field output             961.348 ms    860.145 ms       11.8%
+sequential / Summary output: output                        27.242 ms      26.45 ms        3.0%
+
+=== Candidate versus historical run: benchmark-20261130-002453.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-002453.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 16
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms       -0.1%
+02 Allocate simulation arrays                               0.548 ms      0.554 ms       -1.1%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.606 ms        6.0%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.188 ms       -2.9%
+05 First velocity predictor: fs0!                           0.235 ms      0.172 ms       36.6%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.157 ms       27.7%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.161 ms       16.5%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.165 ms       21.6%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms       0.19 ms        4.0%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.192 ms       18.2%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.199 ms       -1.9%
+10 Periodic boundaries plus field output                   22.303 ms     19.185 ms       16.2%
+11 Field output: write_puv                                  19.88 ms     18.923 ms        5.1%
+12 Summary output: output.dat                               0.909 ms      0.893 ms        1.8%
+13 Restart output: seedout                                 14.878 ms     13.187 ms       12.8%
+14 Restart input: seedin! (not called by main)             60.218 ms      62.29 ms       -3.3%
+15 Complete run: main()                                   5671.01 ms   4681.928 ms       21.1%
+sequential / Allocate arrays                                0.768 ms      0.442 ms       73.7%
+sequential / Complete run                                5307.224 ms   4930.271 ms        7.6%
+sequential / Create TEXTDATA directory                      0.018 ms      0.021 ms      -10.6%
+sequential / First predictor: fs0!                           0.23 ms      3.348 ms      -93.1%
+sequential / Initial UBC + field output                     12.05 ms      11.29 ms        6.7%
+sequential / Later predictor: fs1!                         34.646 ms     31.065 ms       11.5%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.584 ms       10.3%
+sequential / Other                                          3.575 ms      2.959 ms       20.8%
+sequential / Pressure solve: fs2!                        4250.156 ms   3655.939 ms       16.3%
+sequential / Read setting.dat                               0.042 ms      0.037 ms       14.5%
+sequential / Restart output: seedout                       16.505 ms     15.479 ms        6.6%
+sequential / Step UBC + periodic field output             961.348 ms   1181.977 ms      -18.7%
+sequential / Summary output: output                        27.242 ms     27.131 ms        0.4%
+
+=== Candidate versus historical run: benchmark-20261130-002543.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-002543.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 16
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms       -0.8%
+02 Allocate simulation arrays                               0.548 ms      0.559 ms       -2.0%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.613 ms        5.0%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.185 ms       -1.4%
+05 First velocity predictor: fs0!                           0.235 ms      0.169 ms       39.2%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.154 ms       30.2%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.152 ms       23.3%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.156 ms       28.9%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.194 ms        1.8%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.189 ms       20.0%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms       0.19 ms        2.4%
+10 Periodic boundaries plus field output                   22.303 ms     19.175 ms       16.3%
+11 Field output: write_puv                                  19.88 ms     18.991 ms        4.7%
+12 Summary output: output.dat                               0.909 ms      0.898 ms        1.3%
+13 Restart output: seedout                                 14.878 ms     13.178 ms       12.9%
+14 Restart input: seedin! (not called by main)             60.218 ms     65.501 ms       -8.1%
+15 Complete run: main()                                   5671.01 ms   4450.076 ms       27.4%
+sequential / Allocate arrays                                0.768 ms      0.497 ms       54.5%
+sequential / Complete run                                5307.224 ms   4433.899 ms       19.7%
+sequential / Create TEXTDATA directory                      0.018 ms      0.018 ms        4.2%
+sequential / First predictor: fs0!                           0.23 ms      8.361 ms      -97.2%
+sequential / Initial UBC + field output                     12.05 ms     11.739 ms        2.6%
+sequential / Later predictor: fs1!                         34.646 ms     28.323 ms       22.3%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.588 ms        9.5%
+sequential / Other                                          3.575 ms      2.634 ms       35.7%
+sequential / Pressure solve: fs2!                        4250.156 ms   3153.056 ms       34.8%
+sequential / Read setting.dat                               0.042 ms      0.034 ms       23.2%
+sequential / Restart output: seedout                       16.505 ms     15.535 ms        6.2%
+sequential / Step UBC + periodic field output             961.348 ms   1186.311 ms      -19.0%
+sequential / Summary output: output                        27.242 ms     26.804 ms        1.6%
+
+=== Candidate versus historical run: benchmark-20261130-002650.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-002650.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        4.8%
+02 Allocate simulation arrays                               0.548 ms      0.536 ms        2.3%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.594 ms        8.3%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.184 ms       -0.4%
+05 First velocity predictor: fs0!                           0.235 ms      0.202 ms       16.3%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.179 ms       11.6%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.183 ms        2.6%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.177 ms       13.6%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.188 ms        5.0%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.199 ms       13.9%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.186 ms        5.1%
+10 Periodic boundaries plus field output                   22.303 ms     18.875 ms       18.2%
+11 Field output: write_puv                                  19.88 ms     18.399 ms        8.1%
+12 Summary output: output.dat                               0.909 ms      0.881 ms        3.2%
+13 Restart output: seedout                                 14.878 ms     13.202 ms       12.7%
+14 Restart input: seedin! (not called by main)             60.218 ms     63.141 ms       -4.6%
+15 Complete run: main()                                   5671.01 ms   3216.396 ms       76.3%
+sequential / Allocate arrays                                0.768 ms      0.467 ms       64.5%
+sequential / Complete run                                5307.224 ms   3282.005 ms       61.7%
+sequential / Create TEXTDATA directory                      0.018 ms      0.018 ms       -0.8%
+sequential / First predictor: fs0!                           0.23 ms      0.517 ms      -55.4%
+sequential / Initial UBC + field output                     12.05 ms     12.279 ms       -1.9%
+sequential / Later predictor: fs1!                         34.646 ms     28.249 ms       22.6%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.613 ms        5.0%
+sequential / Other                                          3.575 ms       2.37 ms       50.9%
+sequential / Pressure solve: fs2!                        4250.156 ms   2382.979 ms       78.4%
+sequential / Read setting.dat                               0.042 ms      0.036 ms       16.3%
+sequential / Restart output: seedout                       16.505 ms     14.478 ms       14.0%
+sequential / Step UBC + periodic field output             961.348 ms     814.23 ms       18.1%
+sequential / Summary output: output                        27.242 ms     25.769 ms        5.7%
+
+=== Candidate versus historical run: benchmark-20261130-002814.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-002814.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 16
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms       -1.3%
+02 Allocate simulation arrays                               0.548 ms      0.576 ms       -4.9%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.591 ms        8.7%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.188 ms       -3.0%
+05 First velocity predictor: fs0!                           0.235 ms      0.173 ms       35.9%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.164 ms       22.0%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.164 ms       14.6%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.158 ms       26.9%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.194 ms        1.9%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.203 ms       11.9%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.191 ms        1.9%
+10 Periodic boundaries plus field output                   22.303 ms     19.401 ms       15.0%
+11 Field output: write_puv                                  19.88 ms     19.093 ms        4.1%
+12 Summary output: output.dat                               0.909 ms      0.884 ms        2.9%
+13 Restart output: seedout                                 14.878 ms      13.18 ms       12.9%
+14 Restart input: seedin! (not called by main)             60.218 ms     64.985 ms       -7.3%
+15 Complete run: main()                                   5671.01 ms   4483.437 ms       26.5%
+sequential / Allocate arrays                                0.768 ms      0.463 ms       65.9%
+sequential / Complete run                                5307.224 ms   4327.789 ms       22.6%
+sequential / Create TEXTDATA directory                      0.018 ms       0.02 ms       -6.5%
+sequential / First predictor: fs0!                           0.23 ms       5.38 ms      -95.7%
+sequential / Initial UBC + field output                     12.05 ms     11.588 ms        4.0%
+sequential / Later predictor: fs1!                         34.646 ms     28.562 ms       21.3%
+sequential / Mesh generation: calbeta!                      0.644 ms        0.6 ms        7.4%
+sequential / Other                                          3.575 ms       2.76 ms       29.5%
+sequential / Pressure solve: fs2!                        4250.156 ms   3111.943 ms       36.6%
+sequential / Read setting.dat                               0.042 ms      0.035 ms       19.0%
+sequential / Restart output: seedout                       16.505 ms     15.716 ms        5.0%
+sequential / Step UBC + periodic field output             961.348 ms   1123.639 ms      -14.4%
+sequential / Summary output: output                        27.242 ms     27.083 ms        0.6%
+
+=== Candidate versus historical run: benchmark-20261130-003756.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-003756.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        2.1%
+02 Allocate simulation arrays                               0.548 ms      0.524 ms        4.5%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.592 ms        8.6%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.177 ms        3.5%
+05 First velocity predictor: fs0!                           0.235 ms      0.199 ms       18.4%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.174 ms       15.2%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.173 ms        8.2%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.184 ms        9.3%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.182 ms        8.3%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.197 ms       14.9%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.184 ms        5.8%
+10 Periodic boundaries plus field output                   22.303 ms     18.553 ms       20.2%
+11 Field output: write_puv                                  19.88 ms     18.539 ms        7.2%
+12 Summary output: output.dat                               0.909 ms      0.873 ms        4.2%
+13 Restart output: seedout                                 14.878 ms     13.091 ms       13.7%
+14 Restart input: seedin! (not called by main)             60.218 ms     60.509 ms       -0.5%
+15 Complete run: main()                                   5671.01 ms   3257.757 ms       74.1%
+sequential / Allocate arrays                                0.768 ms      0.493 ms       55.9%
+sequential / Complete run                                5307.224 ms   3215.028 ms       65.1%
+sequential / Create TEXTDATA directory                      0.018 ms       0.02 ms       -6.3%
+sequential / First predictor: fs0!                           0.23 ms      2.088 ms      -89.0%
+sequential / Initial UBC + field output                     12.05 ms     11.012 ms        9.4%
+sequential / Later predictor: fs1!                         34.646 ms     27.796 ms       24.6%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.622 ms        3.5%
+sequential / Other                                          3.575 ms      2.476 ms       44.4%
+sequential / Pressure solve: fs2!                        4250.156 ms   2304.854 ms       84.4%
+sequential / Read setting.dat                               0.042 ms      0.035 ms       18.9%
+sequential / Restart output: seedout                       16.505 ms     14.313 ms       15.3%
+sequential / Step UBC + periodic field output             961.348 ms    825.303 ms       16.5%
+sequential / Summary output: output                        27.242 ms     26.016 ms        4.7%
+
+=== Candidate versus historical run: benchmark-20261130-003857.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-003857.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        3.6%
+02 Allocate simulation arrays                               0.548 ms      0.567 ms       -3.3%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.582 ms       10.4%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.178 ms        2.5%
+05 First velocity predictor: fs0!                           0.235 ms      0.208 ms       12.9%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.195 ms        2.5%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.186 ms        0.6%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.182 ms       10.5%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.188 ms        5.2%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.187 ms       21.0%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.189 ms        3.1%
+10 Periodic boundaries plus field output                   22.303 ms     18.759 ms       18.9%
+11 Field output: write_puv                                  19.88 ms      18.42 ms        7.9%
+12 Summary output: output.dat                               0.909 ms      0.876 ms        3.9%
+13 Restart output: seedout                                 14.878 ms     12.957 ms       14.8%
+14 Restart input: seedin! (not called by main)             60.218 ms     64.346 ms       -6.4%
+15 Complete run: main()                                   5671.01 ms   3259.951 ms       74.0%
+sequential / Allocate arrays                                0.768 ms      0.466 ms       64.7%
+sequential / Complete run                                5307.224 ms   3248.335 ms       63.4%
+sequential / Create TEXTDATA directory                      0.018 ms      0.023 ms      -19.5%
+sequential / First predictor: fs0!                           0.23 ms      0.274 ms      -16.0%
+sequential / Initial UBC + field output                     12.05 ms      11.07 ms        8.9%
+sequential / Later predictor: fs1!                         34.646 ms     28.035 ms       23.6%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.611 ms        5.3%
+sequential / Other                                          3.575 ms      2.388 ms       49.7%
+sequential / Pressure solve: fs2!                        4250.156 ms   2342.816 ms       81.4%
+sequential / Read setting.dat                               0.042 ms      0.034 ms       21.9%
+sequential / Restart output: seedout                       16.505 ms     14.419 ms       14.5%
+sequential / Step UBC + periodic field output             961.348 ms    822.239 ms       16.9%
+sequential / Summary output: output                        27.242 ms      25.96 ms        4.9%
+
+=== Candidate versus historical run: benchmark-20261130-004032.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-004032.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        2.9%
+02 Allocate simulation arrays                               0.548 ms      0.523 ms        4.7%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.575 ms       11.9%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.177 ms        3.3%
+05 First velocity predictor: fs0!                           0.235 ms      0.207 ms       13.6%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.174 ms       14.8%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.178 ms        5.3%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.189 ms        6.2%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.183 ms        7.9%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.188 ms       20.6%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.187 ms        4.0%
+10 Periodic boundaries plus field output                   22.303 ms     19.119 ms       16.7%
+11 Field output: write_puv                                  19.88 ms     18.901 ms        5.2%
+12 Summary output: output.dat                               0.909 ms      0.869 ms        4.7%
+13 Restart output: seedout                                 14.878 ms     13.103 ms       13.5%
+14 Restart input: seedin! (not called by main)             60.218 ms     61.012 ms       -1.3%
+15 Complete run: main()                                   5671.01 ms   3219.758 ms       76.1%
+sequential / Allocate arrays                                0.768 ms      0.518 ms       48.3%
+sequential / Complete run                                5307.224 ms   3270.225 ms       62.3%
+sequential / Create TEXTDATA directory                      0.018 ms      0.018 ms       -0.8%
+sequential / First predictor: fs0!                           0.23 ms      0.328 ms      -29.9%
+sequential / Initial UBC + field output                     12.05 ms     12.706 ms       -5.2%
+sequential / Later predictor: fs1!                         34.646 ms     28.399 ms       22.0%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.604 ms        6.6%
+sequential / Other                                          3.575 ms      2.535 ms       41.0%
+sequential / Pressure solve: fs2!                        4250.156 ms   2349.552 ms       80.9%
+sequential / Read setting.dat                               0.042 ms      0.034 ms       22.4%
+sequential / Restart output: seedout                       16.505 ms     14.155 ms       16.6%
+sequential / Step UBC + periodic field output             961.348 ms    835.407 ms       15.1%
+sequential / Summary output: output                        27.242 ms     25.969 ms        4.9%
+
+=== Candidate versus historical run: benchmark-20261130-004417.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-004417.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        3.0%
+02 Allocate simulation arrays                               0.548 ms      0.544 ms        0.8%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.576 ms       11.7%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.172 ms        6.2%
+05 First velocity predictor: fs0!                           0.235 ms      0.204 ms       15.3%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.183 ms        9.4%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.177 ms        6.1%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.182 ms       10.3%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms        0.2 ms       -1.2%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.193 ms       17.4%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.188 ms        3.5%
+10 Periodic boundaries plus field output                   22.303 ms     19.151 ms       16.5%
+11 Field output: write_puv                                  19.88 ms     18.877 ms        5.3%
+12 Summary output: output.dat                               0.909 ms      0.863 ms        5.3%
+13 Restart output: seedout                                 14.878 ms     13.121 ms       13.4%
+14 Restart input: seedin! (not called by main)             60.218 ms     67.617 ms      -10.9%
+15 Complete run: main()                                   5671.01 ms   3279.194 ms       72.9%
+sequential / Allocate arrays                                0.768 ms      0.451 ms       70.4%
+sequential / Complete run                                5307.224 ms   3299.435 ms       60.9%
+sequential / Create TEXTDATA directory                      0.018 ms      0.023 ms      -21.3%
+sequential / First predictor: fs0!                           0.23 ms      0.289 ms      -20.2%
+sequential / Initial UBC + field output                     12.05 ms     12.292 ms       -2.0%
+sequential / Later predictor: fs1!                         34.646 ms     28.047 ms       23.5%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.742 ms      -13.2%
+sequential / Other                                          3.575 ms      2.472 ms       44.6%
+sequential / Pressure solve: fs2!                        4250.156 ms   2357.766 ms       80.3%
+sequential / Read setting.dat                               0.042 ms      0.036 ms       17.9%
+sequential / Restart output: seedout                       16.505 ms     14.727 ms       12.1%
+sequential / Step UBC + periodic field output             961.348 ms    855.835 ms       12.3%
+sequential / Summary output: output                        27.242 ms     26.755 ms        1.8%
+
+=== Candidate versus historical run: benchmark-20261130-004557.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-004557.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.007 ms      -13.3%
+02 Allocate simulation arrays                               0.548 ms      0.549 ms       -0.1%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.567 ms       13.3%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.174 ms        5.1%
+05 First velocity predictor: fs0!                           0.235 ms      0.192 ms       22.2%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.186 ms        7.9%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.177 ms        5.8%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.199 ms        0.9%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.186 ms        6.0%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.188 ms       20.3%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.185 ms        5.3%
+10 Periodic boundaries plus field output                   22.303 ms     19.247 ms       15.9%
+11 Field output: write_puv                                  19.88 ms     19.006 ms        4.6%
+12 Summary output: output.dat                               0.909 ms      0.941 ms       -3.4%
+13 Restart output: seedout                                 14.878 ms     13.227 ms       12.5%
+14 Restart input: seedin! (not called by main)             60.218 ms     61.586 ms       -2.2%
+15 Complete run: main()                                   5671.01 ms   3223.313 ms       75.9%
+sequential / Allocate arrays                                0.768 ms       0.47 ms       63.6%
+sequential / Complete run                                5307.224 ms   3316.696 ms       60.0%
+sequential / Create TEXTDATA directory                      0.018 ms      0.021 ms      -13.4%
+sequential / First predictor: fs0!                           0.23 ms      0.294 ms      -21.7%
+sequential / Initial UBC + field output                     12.05 ms     11.328 ms        6.4%
+sequential / Later predictor: fs1!                         34.646 ms      30.03 ms       15.4%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.627 ms        2.7%
+sequential / Other                                          3.575 ms      2.849 ms       25.5%
+sequential / Pressure solve: fs2!                        4250.156 ms   2370.191 ms       79.3%
+sequential / Read setting.dat                               0.042 ms      0.033 ms       26.3%
+sequential / Restart output: seedout                       16.505 ms     14.192 ms       16.3%
+sequential / Step UBC + periodic field output             961.348 ms     860.19 ms       11.8%
+sequential / Summary output: output                        27.242 ms     26.472 ms        2.9%
+
+=== Candidate versus historical run: benchmark-20261130-055959.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-055959.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        2.0%
+02 Allocate simulation arrays                               0.548 ms      0.532 ms        2.9%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.569 ms       12.9%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.181 ms        0.9%
+05 First velocity predictor: fs0!                           0.235 ms       0.22 ms        6.8%
+06 First pressure solve: fs2! (multigrid cycles=108)      123.482 ms     29.436 ms      319.5%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.177 ms       13.1%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms       0.18 ms        4.5%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.181 ms       11.0%
+08a Later pressure solve: fs2! at NUM=2 (multigrid cycles=127)    148.436 ms     33.601 ms      341.8%
+08b Later pressure solve: fs2! at NUM=100 (multigrid cycles=19)     25.699 ms      5.471 ms      369.7%
+08c Later pressure solve: fs2! at NUM=200 (multigrid cycles=20)     29.942 ms      5.577 ms      436.9%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.184 ms        7.5%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.199 ms       14.0%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.188 ms        3.8%
+10 Periodic boundaries plus field output                   22.303 ms     18.964 ms       17.6%
+11 Field output: write_puv                                  19.88 ms     18.797 ms        5.8%
+12 Summary output: output.dat                               0.909 ms      0.878 ms        3.5%
+13 Restart output: seedout                                 14.878 ms     13.309 ms       11.8%
+14 Restart input: seedin! (not called by main)             60.218 ms     61.118 ms       -1.5%
+15 Complete run: main()                                   5671.01 ms   1767.088 ms      220.9%
+sequential / Allocate arrays                                0.768 ms       0.51 ms       50.6%
+sequential / Complete run                                5307.224 ms   1907.715 ms      178.2%
+sequential / Create TEXTDATA directory                      0.018 ms       0.02 ms       -9.8%
+sequential / First predictor: fs0!                           0.23 ms      0.334 ms      -31.0%
+sequential / Initial UBC + field output                     12.05 ms     11.341 ms        6.2%
+sequential / Later predictor: fs1!                         34.646 ms     28.204 ms       22.8%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.604 ms        6.5%
+sequential / Other                                          3.575 ms      2.146 ms       66.6%
+sequential / Pressure solve: fs2!                        4250.156 ms    958.352 ms      343.5%
+sequential / Read setting.dat                               0.042 ms      0.035 ms       19.8%
+sequential / Restart output: seedout                       16.505 ms     15.731 ms        4.9%
+sequential / Step UBC + periodic field output             961.348 ms    864.043 ms       11.3%
+sequential / Summary output: output                        27.242 ms     26.395 ms        3.2%
+
+=== Candidate versus historical run: benchmark-20261130-060523.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-060523.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 1
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        4.0%
+02 Allocate simulation arrays                               0.548 ms      0.534 ms        2.5%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.588 ms        9.4%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.198 ms       -7.7%
+05 First velocity predictor: fs0!                           0.235 ms      0.732 ms      -67.9%
+06 First pressure solve: fs2! (multigrid cycles=108)      123.482 ms     42.142 ms      193.0%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.631 ms      -68.3%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.634 ms      -70.4%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.629 ms      -68.1%
+08a Later pressure solve: fs2! at NUM=2 (multigrid cycles=127)    148.436 ms     49.554 ms      199.5%
+08b Later pressure solve: fs2! at NUM=100 (multigrid cycles=19)     25.699 ms      7.546 ms      240.6%
+08c Later pressure solve: fs2! at NUM=200 (multigrid cycles=20)     29.942 ms      7.949 ms      276.7%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms       0.19 ms        4.1%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.188 ms       20.6%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.206 ms       -5.3%
+10 Periodic boundaries plus field output                   22.303 ms     19.252 ms       15.8%
+11 Field output: write_puv                                  19.88 ms     19.253 ms        3.3%
+12 Summary output: output.dat                               0.909 ms      0.909 ms        0.0%
+13 Restart output: seedout                                 14.878 ms     13.553 ms        9.8%
+14 Restart input: seedin! (not called by main)             60.218 ms     60.457 ms       -0.4%
+15 Complete run: main()                                   5671.01 ms   2324.802 ms      143.9%
+sequential / Allocate arrays                                0.768 ms      0.585 ms       31.4%
+sequential / Complete run                                5307.224 ms   2340.662 ms      126.7%
+sequential / Create TEXTDATA directory                      0.018 ms      0.021 ms      -12.6%
+sequential / First predictor: fs0!                           0.23 ms       0.71 ms      -67.6%
+sequential / Initial UBC + field output                     12.05 ms     11.489 ms        4.9%
+sequential / Later predictor: fs1!                         34.646 ms    124.594 ms      -72.2%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.623 ms        3.3%
+sequential / Other                                          3.575 ms      2.383 ms       50.0%
+sequential / Pressure solve: fs2!                        4250.156 ms   1317.985 ms      222.5%
+sequential / Read setting.dat                               0.042 ms      0.038 ms       11.0%
+sequential / Restart output: seedout                       16.505 ms     14.706 ms       12.2%
+sequential / Step UBC + periodic field output             961.348 ms    841.157 ms       14.3%
+sequential / Summary output: output                        27.242 ms     26.371 ms        3.3%
+
+=== Candidate versus historical run: benchmark-20261130-060553.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-060553.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 2
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        3.1%
+02 Allocate simulation arrays                               0.548 ms      0.555 ms       -1.2%
+03 Mesh and airfoil: calbeta!                               0.643 ms       0.58 ms       10.9%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.181 ms        0.9%
+05 First velocity predictor: fs0!                           0.235 ms      0.336 ms      -30.1%
+06 First pressure solve: fs2! (multigrid cycles=108)      123.482 ms     35.353 ms      249.3%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.298 ms      -32.8%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.282 ms      -33.5%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.303 ms      -33.7%
+08a Later pressure solve: fs2! at NUM=2 (multigrid cycles=127)    148.436 ms     41.286 ms      259.5%
+08b Later pressure solve: fs2! at NUM=100 (multigrid cycles=19)     25.699 ms      6.359 ms      304.1%
+08c Later pressure solve: fs2! at NUM=200 (multigrid cycles=20)     29.942 ms      6.746 ms      343.9%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.188 ms        5.1%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms       0.19 ms       19.2%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.191 ms        1.9%
+10 Periodic boundaries plus field output                   22.303 ms     19.122 ms       16.6%
+11 Field output: write_puv                                  19.88 ms     18.833 ms        5.6%
+12 Summary output: output.dat                               0.909 ms      0.869 ms        4.7%
+13 Restart output: seedout                                 14.878 ms      13.45 ms       10.6%
+14 Restart input: seedin! (not called by main)             60.218 ms      62.55 ms       -3.7%
+15 Complete run: main()                                   5671.01 ms   1982.572 ms      186.0%
+sequential / Allocate arrays                                0.768 ms      0.441 ms       74.1%
+sequential / Complete run                                5307.224 ms   2029.958 ms      161.4%
+sequential / Create TEXTDATA directory                      0.018 ms      0.023 ms      -20.0%
+sequential / First predictor: fs0!                           0.23 ms      0.348 ms      -33.9%
+sequential / Initial UBC + field output                     12.05 ms     11.416 ms        5.6%
+sequential / Later predictor: fs1!                         34.646 ms     50.558 ms      -31.5%
+sequential / Mesh generation: calbeta!                      0.644 ms       0.61 ms        5.5%
+sequential / Other                                          3.575 ms      2.091 ms       70.9%
+sequential / Pressure solve: fs2!                        4250.156 ms   1100.917 ms      286.1%
+sequential / Read setting.dat                               0.042 ms      0.039 ms        8.3%
+sequential / Restart output: seedout                       16.505 ms     15.099 ms        9.3%
+sequential / Step UBC + periodic field output             961.348 ms    821.223 ms       17.1%
+sequential / Summary output: output                        27.242 ms     27.191 ms        0.2%
+
+=== Candidate versus historical run: benchmark-20261130-060621.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-060621.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 4
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        2.6%
+02 Allocate simulation arrays                               0.548 ms      0.538 ms        1.9%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.573 ms       12.1%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.186 ms       -1.9%
+05 First velocity predictor: fs0!                           0.235 ms      0.192 ms       22.5%
+06 First pressure solve: fs2! (multigrid cycles=108)      123.482 ms     28.527 ms      332.9%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.188 ms        6.5%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.179 ms        4.7%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.186 ms        8.0%
+08a Later pressure solve: fs2! at NUM=2 (multigrid cycles=127)    148.436 ms     34.829 ms      326.2%
+08b Later pressure solve: fs2! at NUM=100 (multigrid cycles=19)     25.699 ms      5.498 ms      367.4%
+08c Later pressure solve: fs2! at NUM=200 (multigrid cycles=20)     29.942 ms      5.612 ms      433.5%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.189 ms        4.4%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.187 ms       21.0%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.202 ms       -3.3%
+10 Periodic boundaries plus field output                   22.303 ms      19.45 ms       14.7%
+11 Field output: write_puv                                  19.88 ms     19.064 ms        4.3%
+12 Summary output: output.dat                               0.909 ms      0.869 ms        4.7%
+13 Restart output: seedout                                 14.878 ms     13.285 ms       12.0%
+14 Restart input: seedin! (not called by main)             60.218 ms     62.501 ms       -3.7%
+15 Complete run: main()                                   5671.01 ms   1777.115 ms      219.1%
+sequential / Allocate arrays                                0.768 ms      0.512 ms       50.1%
+sequential / Complete run                                5307.224 ms   1847.382 ms      187.3%
+sequential / Create TEXTDATA directory                      0.018 ms      0.025 ms      -25.5%
+sequential / First predictor: fs0!                           0.23 ms      0.299 ms      -23.0%
+sequential / Initial UBC + field output                     12.05 ms     11.393 ms        5.8%
+sequential / Later predictor: fs1!                         34.646 ms     28.037 ms       23.6%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.899 ms      -28.4%
+sequential / Other                                          3.575 ms      2.101 ms       70.2%
+sequential / Pressure solve: fs2!                        4250.156 ms    911.733 ms      366.2%
+sequential / Read setting.dat                               0.042 ms      0.036 ms       17.4%
+sequential / Restart output: seedout                       16.505 ms     15.328 ms        7.7%
+sequential / Step UBC + periodic field output             961.348 ms    850.439 ms       13.0%
+sequential / Summary output: output                        27.242 ms     26.582 ms        2.5%
+
+=== Candidate versus historical run: benchmark-20261130-060648.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-060648.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 8
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        2.6%
+02 Allocate simulation arrays                               0.548 ms      0.539 ms        1.6%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.585 ms        9.8%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.185 ms       -1.0%
+05 First velocity predictor: fs0!                           0.235 ms      0.191 ms       23.3%
+06 First pressure solve: fs2! (multigrid cycles=108)      123.482 ms     30.977 ms      298.6%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.142 ms       40.5%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.141 ms       33.0%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.139 ms       44.4%
+08a Later pressure solve: fs2! at NUM=2 (multigrid cycles=127)    148.436 ms     37.425 ms      296.6%
+08b Later pressure solve: fs2! at NUM=100 (multigrid cycles=19)     25.699 ms      5.738 ms      347.9%
+08c Later pressure solve: fs2! at NUM=200 (multigrid cycles=20)     29.942 ms      6.362 ms      370.6%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.186 ms        6.2%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.184 ms       22.9%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.194 ms        0.5%
+10 Periodic boundaries plus field output                   22.303 ms     18.944 ms       17.7%
+11 Field output: write_puv                                  19.88 ms     18.616 ms        6.8%
+12 Summary output: output.dat                               0.909 ms      0.879 ms        3.5%
+13 Restart output: seedout                                 14.878 ms      13.35 ms       11.4%
+14 Restart input: seedin! (not called by main)             60.218 ms     65.866 ms       -8.6%
+15 Complete run: main()                                   5671.01 ms   2044.969 ms      177.3%
+sequential / Allocate arrays                                0.768 ms      0.468 ms       64.2%
+sequential / Complete run                                5307.224 ms   2071.468 ms      156.2%
+sequential / Create TEXTDATA directory                      0.018 ms      0.023 ms      -21.8%
+sequential / First predictor: fs0!                           0.23 ms      4.094 ms      -94.4%
+sequential / Initial UBC + field output                     12.05 ms     11.084 ms        8.7%
+sequential / Later predictor: fs1!                         34.646 ms     20.607 ms       68.1%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.619 ms        4.1%
+sequential / Other                                          3.575 ms      2.279 ms       56.9%
+sequential / Pressure solve: fs2!                        4250.156 ms   1036.727 ms      310.0%
+sequential / Read setting.dat                               0.042 ms      0.035 ms       20.1%
+sequential / Restart output: seedout                       16.505 ms     15.662 ms        5.4%
+sequential / Step UBC + periodic field output             961.348 ms    952.947 ms        0.9%
+sequential / Summary output: output                        27.242 ms     26.923 ms        1.2%
+
+=== Candidate versus historical run: benchmark-20261130-060717.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-060717.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 16
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms        0.5%
+02 Allocate simulation arrays                               0.548 ms      0.552 ms       -0.7%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.588 ms        9.3%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.186 ms       -1.8%
+05 First velocity predictor: fs0!                           0.235 ms      0.185 ms       26.8%
+06 First pressure solve: fs2! (multigrid cycles=108)      123.482 ms     38.841 ms      217.9%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.157 ms       27.2%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.156 ms       19.8%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.152 ms       31.9%
+08a Later pressure solve: fs2! at NUM=2 (multigrid cycles=127)    148.436 ms     44.191 ms      235.9%
+08b Later pressure solve: fs2! at NUM=100 (multigrid cycles=19)     25.699 ms      7.164 ms      258.7%
+08c Later pressure solve: fs2! at NUM=200 (multigrid cycles=20)     29.942 ms      7.682 ms      289.8%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.191 ms        3.3%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.191 ms       18.8%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.188 ms        3.7%
+10 Periodic boundaries plus field output                   22.303 ms     18.871 ms       18.2%
+11 Field output: write_puv                                  19.88 ms     18.659 ms        6.5%
+12 Summary output: output.dat                               0.909 ms      0.895 ms        1.6%
+13 Restart output: seedout                                 14.878 ms      13.37 ms       11.3%
+14 Restart input: seedin! (not called by main)             60.218 ms     61.381 ms       -1.9%
+15 Complete run: main()                                   5671.01 ms   2450.932 ms      131.4%
+sequential / Allocate arrays                                0.768 ms      0.486 ms       58.1%
+sequential / Complete run                                5307.224 ms   2553.136 ms      107.9%
+sequential / Create TEXTDATA directory                      0.018 ms       0.02 ms       -9.0%
+sequential / First predictor: fs0!                           0.23 ms      4.844 ms      -95.2%
+sequential / Initial UBC + field output                     12.05 ms     11.389 ms        5.8%
+sequential / Later predictor: fs1!                         34.646 ms     31.117 ms       11.3%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.608 ms        5.9%
+sequential / Other                                          3.575 ms      2.578 ms       38.7%
+sequential / Pressure solve: fs2!                        4250.156 ms   1272.979 ms      233.9%
+sequential / Read setting.dat                               0.042 ms      0.035 ms       19.5%
+sequential / Restart output: seedout                       16.505 ms     17.728 ms       -6.9%
+sequential / Step UBC + periodic field output             961.348 ms   1184.416 ms      -18.8%
+sequential / Summary output: output                        27.242 ms     26.936 ms        1.1%
+
+=== Candidate versus historical run: benchmark-20261130-060749.txt ===
+Report: /home/yuya_higuchi/dev/Airfoil_simulation/project/03_original_benchmark/results/benchmark-20261130-060749.txt
+Julia: 1.13.0; CPU: raptorlake; threads: 28
+Conditions: IG=384, JG=144, RE=500.0, DEG=20.0, DT=0.0025, NC=200, NG=5
+Measurement                                                Candidate      Compared      Change
+01 Read setting.dat                                         0.006 ms      0.006 ms       -0.9%
+02 Allocate simulation arrays                               0.548 ms      0.558 ms       -1.8%
+03 Mesh and airfoil: calbeta!                               0.643 ms      0.591 ms        8.8%
+04 Initial boundaries and diagnostics: ubc! core            0.183 ms      0.191 ms       -4.2%
+05 First velocity predictor: fs0!                           0.235 ms      0.185 ms       27.2%
+06 First pressure solve: fs2! (multigrid cycles=108)      123.482 ms     61.434 ms      101.0%
+07a Later velocity predictor: fs1! at NUM=2                   0.2 ms      0.145 ms       38.1%
+07b Later velocity predictor: fs1! at NUM=100               0.188 ms      0.155 ms       21.2%
+07c Later velocity predictor: fs1! at NUM=200               0.201 ms      0.167 ms       20.1%
+08a Later pressure solve: fs2! at NUM=2 (multigrid cycles=127)    148.436 ms      68.83 ms      115.7%
+08b Later pressure solve: fs2! at NUM=100 (multigrid cycles=19)     25.699 ms     18.401 ms       39.7%
+08c Later pressure solve: fs2! at NUM=200 (multigrid cycles=20)     29.942 ms     14.394 ms      108.0%
+09a Later boundaries and diagnostics: ubc! at NUM=2         0.197 ms      0.192 ms        2.7%
+09b Later boundaries and diagnostics: ubc! at NUM=100       0.227 ms      0.194 ms       17.1%
+09c Later boundaries and diagnostics: ubc! at NUM=200       0.195 ms      0.196 ms       -0.4%
+10 Periodic boundaries plus field output                   22.303 ms     19.257 ms       15.8%
+11 Field output: write_puv                                  19.88 ms     19.119 ms        4.0%
+12 Summary output: output.dat                               0.909 ms      0.885 ms        2.8%
+13 Restart output: seedout                                 14.878 ms     13.354 ms       11.4%
+14 Restart input: seedin! (not called by main)             60.218 ms      61.51 ms       -2.1%
+15 Complete run: main()                                   5671.01 ms    4785.99 ms       18.5%
+sequential / Allocate arrays                                0.768 ms      0.472 ms       62.9%
+sequential / Complete run                                5307.224 ms   4406.884 ms       20.4%
+sequential / Create TEXTDATA directory                      0.018 ms      0.022 ms      -16.5%
+sequential / First predictor: fs0!                           0.23 ms      5.148 ms      -95.5%
+sequential / Initial UBC + field output                     12.05 ms     11.947 ms        0.9%
+sequential / Later predictor: fs1!                         34.646 ms    217.503 ms      -84.1%
+sequential / Mesh generation: calbeta!                      0.644 ms      0.705 ms       -8.6%
+sequential / Other                                          3.575 ms      2.953 ms       21.1%
+sequential / Pressure solve: fs2!                        4250.156 ms   2654.454 ms       60.1%
+sequential / Read setting.dat                               0.042 ms      0.035 ms       19.7%
+sequential / Restart output: seedout                       16.505 ms     20.965 ms      -21.3%
+sequential / Step UBC + periodic field output             961.348 ms   1464.935 ms      -34.4%
+sequential / Summary output: output                        27.242 ms     27.745 ms       -1.8%

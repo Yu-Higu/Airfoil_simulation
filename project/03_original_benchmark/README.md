@@ -110,6 +110,54 @@ julia --project=/path/to/Airfoil_simulation/project/03_original_benchmark \
 
 相対パスで指定した `--source` や `--baseline-source` は、コマンドを実行した時点の作業ディレクトリから解決されます。パスに空白が含まれる場合は、シェルで引用符を付けてください。
 
+### CUDA GPU 版を CPU コア数 4 / 16 で計測する
+
+CUDA.jl 版は `src/AirfoilSimulation_GPU.jl` を `--source` で指定します。`JULIA_NUM_THREADS` と `taskset` を同じコア数に合わせると、Julia の CPU スレッド数とプロセスの CPU affinity を揃えられます。V100 など GPU が見える環境で、以下をリポジトリのルートから実行してください。
+
+```sh
+cd /home/yuya_higuchi/dev/Airfoil_simulation
+
+JULIA_NUM_THREADS=4 BENCHMARK_SECONDS=5 \
+JULIA_LOAD_PATH='@:/home/yuya_higuchi/dev/Airfoil_simulation:@stdlib' \
+taskset -c 0-3 \
+  /home/yuya_higuchi/.juliaup/bin/julia \
+  --project=project/03_original_benchmark \
+  project/03_original_benchmark/benchmark.jl \
+  --source src/AirfoilSimulation_GPU.jl \
+  --name "cuda12_9_gpu_4core-$(date +%Y%m%d-%H%M%S)"
+
+JULIA_NUM_THREADS=16 BENCHMARK_SECONDS=5 \
+JULIA_LOAD_PATH='@:/home/yuya_higuchi/dev/Airfoil_simulation:@stdlib' \
+taskset -c 0-15 \
+  /home/yuya_higuchi/.juliaup/bin/julia \
+  --project=project/03_original_benchmark \
+  project/03_original_benchmark/benchmark.jl \
+  --source src/AirfoilSimulation_GPU.jl \
+  --name "cuda12_9_gpu_16core-$(date +%Y%m%d-%H%M%S)"
+```
+
+CUDA が `/dev/dxg` 等のデバイス権限で見えない実行環境では、GPU が利用可能な権限でコマンドを実行してください。結果は `results/cuda12_9_gpu_4core-<日時>/` と `results/cuda12_9_gpu_16core-<日時>/` に作成されます。GPU カーネルは同じ GPU を使うため、この2つのベンチマークは同時に走らせず、順番に測定してください。比較の基準は `results/MultiGrid_03_4T/benchmark.txt` です。
+
+GPU 版は計算配列をデバイス上に保持します。時系列へ記録しないステップでは診断値の計算・転送を省き、フィールド出力はGPU上で8列をまとめてから1回でホストへ転送します。数値形式の生成は `JULIA_NUM_THREADS` に従ってCPU側で並列化し、ファイルは行順を保って書き込みます。マルチグリッド内では不要な残差書き込みを省き、補正後の境界更新を補正カーネルに統合しています。圧力ソルバは反復回数を保つため、各サイクルの収束判定を続けます。
+
+残差カーネルはセルごとの残差を保存しつつ、CUDAブロックごとの最大値を共有メモリで縮約します。続く最終縮約もGPU上で行い、サイクルごとの残差最大値1個を履歴へ書きます。圧力基準値も残差カーネルで更新します。収束判定は引き続き各Vサイクルで行い、反復回数を変えません。予測子境界条件はRHS計算カーネルへ統合し、UBCの圧力ゴーストセル更新は境界ごとにスレッドへ分散しました。係数粗視化はCPU版と同じ境界係数式を使っています。
+
+CUDA Graphは2 V-cycle分を1つの実行単位にまとめます。各サイクル後に残差最大値をGPU上で計算し、解とともに履歴へ保存します。Graph実行後に履歴を一度だけホストへ戻し、最初に許容値を下回ったサイクルの解を選びます。これにより収束判定を毎サイクル維持しながら、ホスト同期を最大2サイクルに1回へ減らします。2サイクル目より前に収束した場合は保存した解を復元し、圧力基準値を再設定します。
+
+最細マルチグリッド格子の作業配列を `s.PHI` と共有し、各圧力解法の前後に行っていたGPU内配列コピーを除きました。CUDA Graph初回構築時のウォームアップだけは、解の初期値を一時退避して復元します。2ステップCPU/GPU比較では反復回数と状態差は従来の範囲を保ちました。4スレッドの NUM=200 `fs2!` 中央値は5秒計測で変更前 `7.657 ms`、変更後 `7.893 ms`、短時間の再計測では `7.709 ms` で、計測誤差を超える高速化は確認できていません。この変更はGPU内コピー削減として残し、速度向上とは扱いません。
+
+その後、残差カーネルと最大値の最終縮約をCUDA Graphに含め、2サイクル分の残差・解をGPU上に保持するよう拡張しました。各サイクルの残差しきい値判定は維持し、収束後に余分に実行されたサイクルの結果は保存済みの収束解へ戻します。5秒計測でNUM=200の `fs2!` 中央値は4スレッド `7.182 ms`、16スレッド `7.190 ms` でした。単一V-cycle Graph版の `7.657 ms`、`7.687 ms` と比べ、それぞれ約6.2%、約6.5%短縮しました。`main()` 中央値も4スレッド `1.515秒`、16スレッド `1.358秒` で、単一V-cycle Graph版の `1.585秒`、`1.429秒` より約4.4%、約5.0%短縮しました。ステップ1/2/100/200のSOR回数は両方とも `108/127/19/20` です。計測レポートは [`4スレッド`](results/cuda12_9_gpu_4core_graphbatch2_final/benchmark.txt) と [`16スレッド`](results/cuda12_9_gpu_16core_graphbatch2_final/benchmark.txt) にあります。
+
+最粗格子の平滑化を16回から8回にする候補は、最初の4つのSOR回数が `163/192/23/17` に変化し、圧力計算も遅くなったため採用していません。SORを色ごとの半数セルだけ起動する候補も、反復回数は維持しましたが NUM=200 の `fs2!` 中央値が `8.488 ms` となり、通常版の約 `7.66 ms` より遅いため採用していません。実験レポートは `results/cuda12_9_gpu_4core_coarse8/` と `results/cuda12_9_gpu_4core_sorcompact/` にあります。
+
+SORの各辺ゴーストは対応する境界セルだけが書き込みます。辺ごとにアドレスが一意で角のゴーストはこの経路で更新しないため、同色スレッド同士の書き込み先は重なりません。赤・黒の各色は別々のカーネルとして同一ストリーム上で順序付けます。
+
+予測子とSORは第1配列次元をx方向に対応させた2D CUDAブロックで起動し、`div/mod` による1D添字復元を避けます。粗いマルチグリッド段では格子サイズに応じてブロック内スレッド数を減らします。SORの共有メモリタイルもV100で試しましたが、4コアの圧力計算が2Dグローバルメモリ版の `1.196 s` から `1.266 s` に遅くなったため採用していません。比較レポートは `results/cuda12_9_gpu_4core_sorshared/` にあります。
+
+2026-12-04 に `IG=384, JG=144, NC=200, NG=5` で、残差縮約・RHS融合・UBC境界並列化まで適用した候補を測定しました。完全な逐次実行の4スレッド値は全体 `1.962 s`（圧力計算 `1.104 s`、UBCと定期出力 `0.497 s`）、16スレッド値は全体 `1.812 s`（圧力計算 `1.129 s`、UBCと定期出力 `0.329 s`）でした。計測ノイズを含む単回の逐次実行値なので、反復した `BenchmarkTools` 結果も併記すると、`main()` 中央値は4スレッド `1.585 s`、16スレッド `1.429 s` です。`fs2!` の NUM=200 中央値はそれぞれ `7.657 ms` と `7.687 ms` で、差は小さくCPUスレッド数による改善はほぼありません。反復数は両方ともステップ1/2/100/200で `108/127/19/20` となり、基準と一致しました。基準 `MultiGrid_03_4T` の逐次全体 `1.751 s`、圧力計算 `0.854 s`、UBCと定期出力 `0.814 s` に対し、16スレッド版の全体は約3.5%遅く、圧力計算は約32%遅く、UBCと定期出力は約60%短縮です。計測レポートは `results/cuda12_9_gpu_4core_finalfusion/` と `results/cuda12_9_gpu_16core_finalfusion/` にあります。
+
+CPU版とGPU版を同じ初期条件で2ステップ実行した比較では、出力ファイルはいずれも `5,806,080` バイトでした。ファイルの完全一致はせず、最初の差は表示最下位桁でした。状態配列の最大絶対差は `U=5.11e-15`、`P=1.33e-13` でした。したがって、現状は浮動小数点許容誤差内で一致し、テキスト出力のビット単位一致は保証しません。
+
 ## 5. 比較レポートの見方
 
 比較レポートは候補コードの計測後に作成され、以下を比較します。

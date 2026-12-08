@@ -36,6 +36,53 @@ function cached_array!(cache, key::Symbol, ::Type{T}, dims::Tuple) where T
     return array
 end
 
+mutable struct PinnedHostVector{T}
+    values::Vector{T}
+end
+
+function Base.deepcopy_internal(buffer::PinnedHostVector{T}, dict::IdDict) where T
+    haskey(dict, buffer) && return dict[buffer]
+    values = Base.deepcopy_internal(buffer.values, dict)
+    CUDA.pin(values)
+    copied = PinnedHostVector(values)
+    dict[buffer] = copied
+    return copied
+end
+
+function cached_pinned_vector!(cache, key::Symbol, ::Type{T}, n::Int) where T
+    buffer = get(cache, key, nothing)
+    if !(buffer isa PinnedHostVector{T}) || length(buffer.values) != n
+        values = Vector{T}(undef, n)
+        CUDA.pin(values)
+        buffer = PinnedHostVector(values)
+        cache[key] = buffer
+    end
+    return buffer.values
+end
+
+function copy_device_to_pinned_host!(dest::Vector{T}, src::CuArray{T}) where T
+    length(dest) == length(src) ||
+        throw(DimensionMismatch("host and device transfer buffers must have equal lengths"))
+    stream = CUDA.stream()
+    GC.@preserve dest src begin
+        Base.unsafe_copyto!(pointer(dest), pointer(src), length(src);
+            stream, async=true)
+        CUDA.synchronize(stream; blocking=true)
+    end
+    return dest
+end
+
+function copy_device_to_device!(dest::CuArray{T}, src::CuArray{T}) where T
+    length(dest) == length(src) ||
+        throw(DimensionMismatch("device transfer buffers must have equal lengths"))
+    stream = CUDA.stream()
+    GC.@preserve dest src begin
+        Base.unsafe_copyto!(pointer(dest), pointer(src), length(src);
+            stream, async=true)
+    end
+    return dest
+end
+
 function host_state(s, selected=keys(s); reuse=true)
     cache = if reuse && hasproperty(s, :HOST_CACHE)
         current = s.HOST_CACHE[]
@@ -1025,19 +1072,22 @@ end
 
 # CUDA kernels for the multigrid pressure solve.  Each color updates independent
 # cells, so the red-black SOR ordering remains the same as in sor_row_impl.
-mutable struct GPUMultigridCache
-    levels::Vector{Any}
+mutable struct GPUMultigridCache{L,S}
+    levels::Vector{L}
     graph::Any
     executable::Any
-    snapshots::Vector{Any}
+    snapshots::Vector{S}
     residual_history::Any
+    host_residual_history::Vector{Float64}
 end
 
-function Base.deepcopy_internal(cache::GPUMultigridCache, dict::IdDict)
+function Base.deepcopy_internal(cache::GPUMultigridCache{L,S}, dict::IdDict) where {L,S}
     haskey(dict,cache) && return dict[cache]
+    host_residual_history=copy(cache.host_residual_history)
+    CUDA.pin(host_residual_history)
     copied = GPUMultigridCache(Base.deepcopy_internal(cache.levels,dict),nothing,nothing,
         Base.deepcopy_internal(cache.snapshots,dict),
-        Base.deepcopy_internal(cache.residual_history,dict))
+        Base.deepcopy_internal(cache.residual_history,dict),host_residual_history)
     dict[cache] = copied
     return copied
 end
@@ -1080,11 +1130,10 @@ end
 
 function gpu_residual_kernel!(r, partial_max, v, wx, ex, sy, nyc, b, nx, ny,
                               ::Val{CHECK_MAX}, p, p_ref) where {CHECK_MAX}
-    tid = (CUDA.blockIdx().x - 1) * CUDA.blockDim().x + CUDA.threadIdx().x
+    i = (CUDA.blockIdx().x - 1) * CUDA.blockDim().x + CUDA.threadIdx().x
+    j = (CUDA.blockIdx().y - 1) * CUDA.blockDim().y + CUDA.threadIdx().y
     local_max=0.0
-    if tid <= nx * ny
-        i = mod(tid - 1, nx) + 1
-        j = div(tid - 1, nx) + 1
+    if i <= nx && j <= ny
         ii, jj = i + 5, j + 3
         w, e, s, n = wx[i+1], ex[i+1], sy[j+1], nyc[j+1]
         diag = w + e + s + n
@@ -1096,7 +1145,7 @@ function gpu_residual_kernel!(r, partial_max, v, wx, ex, sy, nyc, b, nx, ny,
     end
     if CHECK_MAX
         shared=CUDA.CuStaticSharedArray(Float64,(CUDA_THREADS,))
-        lane=CUDA.threadIdx().x
+        lane=(CUDA.threadIdx().y-1)*CUDA.blockDim().x+CUDA.threadIdx().x
         shared[lane]=local_max
         CUDA.sync_threads()
         offset=CUDA_THREADS÷2
@@ -1108,8 +1157,9 @@ function gpu_residual_kernel!(r, partial_max, v, wx, ex, sy, nyc, b, nx, ny,
             offset÷=2
         end
         if lane==1
-            partial_max[CUDA.blockIdx().x]=shared[1]
-            if tid==1
+            block=(CUDA.blockIdx().y-1)*CUDA.gridDim().x+CUDA.blockIdx().x
+            partial_max[block]=shared[1]
+            if CUDA.blockIdx().x==1 && CUDA.blockIdx().y==1
                 p_ref[1]=p[6,4]+v[6,4]
             end
         end
@@ -1251,7 +1301,9 @@ function gpu_mg_smooth!(L, sweeps, omega)
 end
 
 function gpu_mg_residual_launch!(L; check_max=true)
-    CUDA.@cuda threads=CUDA_THREADS blocks=cuda_blocks(L.nx,L.ny) gpu_residual_kernel!(
+    threads=(32,8)
+    blocks=(cld(L.nx,threads[1]),cld(L.ny,threads[2]))
+    CUDA.@cuda threads=threads blocks=blocks gpu_residual_kernel!(
         L.r,L.rnorm,L.v,L.wx,L.ex,L.sy,L.nyc,L.b,L.nx,L.ny,Val(check_max),L.p,L.p_ref)
     return nothing
 end
@@ -1282,12 +1334,12 @@ end
 function gpu_mg_hierarchy(s, rhs)
     nx,ny=s.IG,s.JG
     wx,ex,sy,nyc=copy(s.D_W),copy(s.D_E),copy(s.D_S),copy(s.D_N)
-    pdphi=copy(s.PDPHI); v=s.PHI; b=copy(rhs)
+    pdphi=copy(s.PDPHI); v=s.PHI; b=rhs
     gpu_mg_boundary!(v,nx,ny)
     r=CUDA.zeros(Float64,nx,ny)
     first_level=(;nx,ny,wx,ex,sy,nyc,pdphi,v,b,r,
-        rnorm=CUDA.zeros(Float64,cld(nx*ny,CUDA_THREADS)),p=s.P,p_ref=s.GPU_P_STN)
-    levels=Any[first_level]
+        rnorm=CUDA.zeros(Float64,cld(nx,32)*cld(ny,8)),p=s.P,p_ref=s.GPU_P_STN)
+    levels = [first_level]
     while nx%2==0 && ny%2==0 && nx>=8 && ny>=8
         fine=levels[end]; nx÷=2; ny÷=2
         wx=CUDA.zeros(Float64,nx+1); ex=CUDA.zeros(Float64,nx+1)
@@ -1300,23 +1352,31 @@ function gpu_mg_hierarchy(s, rhs)
         v=CUDA.zeros(Float64,nx+9,ny+5); b=CUDA.zeros(Float64,nx,ny)
         r=CUDA.zeros(Float64,nx,ny)
         push!(levels,(;nx,ny,wx,ex,sy,nyc,pdphi,v,b,r,
-            rnorm=CUDA.zeros(Float64,cld(nx*ny,CUDA_THREADS)),p=s.P,p_ref=s.GPU_P_STN))
+            rnorm=CUDA.zeros(Float64,cld(nx,32)*cld(ny,8)),p=s.P,p_ref=s.GPU_P_STN))
     end
-    snapshots=Any[similar(first_level.v) for _ in 1:GPU_MG_BATCH_CYCLES]
+    snapshots=[similar(first_level.v) for _ in 1:GPU_MG_BATCH_CYCLES]
     residual_history=CUDA.zeros(Float64,GPU_MG_BATCH_CYCLES)
-    return GPUMultigridCache(levels,nothing,nothing,snapshots,residual_history)
+    host_residual_history=Vector{Float64}(undef,GPU_MG_BATCH_CYCLES)
+    CUDA.pin(host_residual_history)
+    return GPUMultigridCache(levels,nothing,nothing,snapshots,residual_history,
+        host_residual_history)
 end
 
-function gpu_mg_solve!(s, rhs; tolerance, max_cycles, sweeps, omega)
+@inline function gpu_mg_solve!(s, rhs, tolerance, max_cycles, sweeps, omega)
     cache = s.MG_CACHE[]
-    if !(cache isa GPUMultigridCache)
-        cache = gpu_mg_hierarchy(s,rhs)
-        s.MG_CACHE[] = cache
+    if cache isa GPUMultigridCache
+        return gpu_mg_solve_cached!(s,rhs,cache,tolerance,max_cycles,sweeps,omega)
     end
+    cache = gpu_mg_hierarchy(s,rhs)
+    s.MG_CACHE[] = cache
+    return gpu_mg_solve_cached!(s,rhs,cache,tolerance,max_cycles,sweeps,omega)
+end
+
+function gpu_mg_solve_cached!(s, rhs, cache::GPUMultigridCache,
+                              tolerance, max_cycles, sweeps, omega)
     levels = cache.levels
     fine = first(levels)
-    copyto!(fine.b,rhs)
-    gpu_mg_boundary!(fine.v,fine.nx,fine.ny)
+    fine.b === rhs || copy_device_to_device!(fine.b,rhs)
     if cache.executable === nothing
         # Compile and initialize every operation before graph capture.  The warm-up
         # cycle is discarded so the numerical iteration count is unchanged.
@@ -1345,14 +1405,21 @@ function gpu_mg_solve!(s, rhs; tolerance, max_cycles, sweeps, omega)
     cycles = 0
     while cycles < max_cycles
         cache.executable()
-        norms=Array(cache.residual_history)
+        copy_device_to_pinned_host!(cache.host_residual_history,cache.residual_history)
+        norms=cache.host_residual_history
         nvalid=min(GPU_MG_BATCH_CYCLES,max_cycles-cycles)
-        converged=findfirst(x->x<tolerance,@view norms[1:nvalid])
-        if converged !== nothing
+        converged=0
+        for slot in 1:nvalid
+            if norms[slot]<tolerance
+                converged=slot
+                break
+            end
+        end
+        if converged>0
             cycles+=converged
             residual_max=norms[converged]
             if converged<GPU_MG_BATCH_CYCLES
-                copyto!(fine.v,cache.snapshots[converged])
+                copy_device_to_device!(fine.v,cache.snapshots[converged])
                 CUDA.@cuda threads=1 blocks=1 gpu_pressure_reference_kernel!(
                     fine.p,fine.p_ref,fine.v)
             end
@@ -1361,7 +1428,7 @@ function gpu_mg_solve!(s, rhs; tolerance, max_cycles, sweeps, omega)
         cycles+=nvalid
         residual_max=norms[nvalid]
         if nvalid<GPU_MG_BATCH_CYCLES
-            copyto!(fine.v,cache.snapshots[nvalid])
+            copy_device_to_device!(fine.v,cache.snapshots[nvalid])
             CUDA.@cuda threads=1 blocks=1 gpu_pressure_reference_kernel!(
                 fine.p,fine.p_ref,fine.v)
             break
@@ -1371,7 +1438,7 @@ function gpu_mg_solve!(s, rhs; tolerance, max_cycles, sweeps, omega)
 end
 
 function mg_solve!(s, rhs; tolerance=1.0e-4, max_cycles=10000, sweeps=2, omega=1.6)
-    is_gpu_state(s) && return gpu_mg_solve!(s,rhs; tolerance,max_cycles,sweeps,omega)
+    is_gpu_state(s) && return gpu_mg_solve!(s,rhs,tolerance,max_cycles,sweeps,omega)
     levels = s.MG_CACHE[]
     if levels === nothing
         levels = mg_hierarchy(s, rhs)
@@ -1441,7 +1508,7 @@ function gpu_fs2!(s)
     ig,jg,dt,xl=s.IG,s.JG,s.DT,s.XL
     CUDA.@cuda threads=CUDA_THREADS blocks=cuda_blocks(ig,jg) gpu_fs2_damp_kernel!(s.UT,s.X,ig,jg,xl)
     CUDA.@cuda threads=CUDA_THREADS blocks=cuda_blocks(ig,jg) gpu_rhs_kernel!(s.RHS,s.UT,s.PDX,s.PDY,ig,jg,dt)
-    cycles,residual=mg_solve!(s,s.RHS;tolerance=Float64(1.0f-4),omega=1.6)
+    cycles,residual=gpu_mg_solve!(s,s.RHS,Float64(1.0f-4),10000,2,1.6)
     if residual>=1.0e-4
         @warn "multigrid pressure solve reached cycle limit" cycles residual
     end
@@ -1729,22 +1796,24 @@ end
 function gpu_ubc!(s,num; diagnostics=true)
     ig,jg,dt,yl=s.IG,s.JG,s.DT,s.YL
     CUDA.@cuda threads=CUDA_THREADS blocks=cld(max(ig+7,jg),CUDA_THREADS) gpu_ubc_boundary_kernel!(s.U,s.P,ig,jg)
-    stats = if diagnostics
-        CUDA.@cuda threads=CUDA_THREADS blocks=cuda_blocks(ig,jg) gpu_diag_force_kernel!(
-            s.GPU_DIV,s.GPU_CFL,s.GPU_USUM,s.GPU_LIFT,s.GPU_DRAG,
-            s.U,s.P,s.BETA,s.PDX,s.PDY,s.DX,s.DY,ig,jg,dt)
-        CUDA.@cuda threads=CUDA_THREADS blocks=1 gpu_ubc_reduce_kernel!(
-            s.GPU_STATS,s.GPU_DIV,s.GPU_CFL,s.GPU_USUM,s.GPU_LIFT,s.GPU_DRAG,ig*jg,ig,jg)
-        Array(s.GPU_STATS)
-    else
-        nothing
+    diagnostics || return nothing
+    CUDA.@cuda threads=CUDA_THREADS blocks=cuda_blocks(ig,jg) gpu_diag_force_kernel!(
+        s.GPU_DIV,s.GPU_CFL,s.GPU_USUM,s.GPU_LIFT,s.GPU_DRAG,
+        s.U,s.P,s.BETA,s.PDX,s.PDY,s.DX,s.DY,ig,jg,dt)
+    CUDA.@cuda threads=CUDA_THREADS blocks=1 gpu_ubc_reduce_kernel!(
+        s.GPU_STATS,s.GPU_DIV,s.GPU_CFL,s.GPU_USUM,s.GPU_LIFT,s.GPU_DRAG,ig*jg,ig,jg)
+    cache=s.HOST_CACHE[]::Union{Nothing,Dict{Symbol,Any}}
+    if cache===nothing
+        cache=Dict{Symbol,Any}()
+        s.HOST_CACHE[]=cache
     end
+    host_stats=cached_pinned_vector!(cache,:GPU_STATS_PINNED,Float64,5)
+    copy_device_to_pinned_host!(host_stats,s.GPU_STATS)
     if num%5==0
         write_puv(s,num)
     end
-    diagnostics || return nothing
-    div=stats[1]; cfl=stats[2]; usum=stats[3]/ig/yl
-    cl=2.0*stats[4]; cd=2.0*stats[5]
+    div=host_stats[1]; cfl=host_stats[2]; usum=host_stats[3]/ig/yl
+    cl=2.0*host_stats[4]; cd=2.0*host_stats[5]
     return div,cfl,usum,cl,cd
 end
 

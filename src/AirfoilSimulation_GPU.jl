@@ -8,6 +8,7 @@ module AirfoilSimulation
 using Printf
 using Polyester
 using CUDA
+using HDF5
 
 export read_setting, read_wing, allocate_sim, calbeta!, fs_predictor!, fs0!, fs1!,
        sor_row, fs2!, write_puv, ubc!, output, seedout, seedin!, main, run_simulation,
@@ -114,7 +115,7 @@ end
 # Fortran Ew.d edit descriptor
 const EFMT = Dict(d => Printf.Format("%." * string(d - 1) * "e") for d in 1:12)
 const SEED_EFMT = Printf.Format("%.16e")
-const PUV_BUFFER_SIZE = 32 * 1024
+const FIELD_OUTPUT_INTERVAL = 5
 function fE(x::Real, w::Int, d::Int)
     xf = Float64(x)
     if !isfinite(xf)
@@ -141,44 +142,6 @@ end
     count <= 0 && return
     GC.@preserve buffer unsafe_write(io, pointer(buffer, first), UInt(count))
     return
-end
-
-function reusable_output_buffer(s, key::Symbol, size::Int)
-    if hasproperty(s, :HOST_CACHE)
-        cache = s.HOST_CACHE[]
-        if cache === nothing
-            cache = Dict{Symbol,Any}()
-            s.HOST_CACHE[] = cache
-        end
-        buffer = get!(cache, key) do
-            Vector{UInt8}(undef, size)
-        end
-        length(buffer) == size || resize!(buffer, size)
-        return buffer
-    end
-    return Vector{UInt8}(undef, size)
-end
-
-function reusable_format_buffers(s, count::Int)
-    buffers = if hasproperty(s, :HOST_CACHE)
-        cache = s.HOST_CACHE[]
-        if cache === nothing
-            cache = Dict{Symbol,Any}()
-            s.HOST_CACHE[] = cache
-        end
-        get!(cache, :PUV_FORMAT_BUFFERS) do
-            Vector{Vector{UInt8}}()
-        end
-    else
-        Vector{Vector{UInt8}}()
-    end
-    while length(buffers) < count
-        push!(buffers, Vector{UInt8}(undef, 64))
-    end
-    for buffer in buffers
-        length(buffer) == 64 || resize!(buffer, 64)
-    end
-    return buffers
 end
 
 @inline function append_repeated!(buffer::Vector{UInt8}, position::Int, byte::UInt8, count::Int)
@@ -447,7 +410,6 @@ function allocate_sim(p)
         GPU_P_STN=zeros(Float64,1),
         GPU_STATS=zeros(Float64,5),
         MG_CACHE=Ref{Any}(nothing),
-        GPU_PUV=Ref{Any}(nothing),
         # Reusable host-side output snapshots and byte buffers.  This keeps
         # repeated output from allocating a new Array for every device field.
         HOST_CACHE=Ref{Any}(nothing),
@@ -1578,119 +1540,80 @@ function fs2!(s)
     return ncount
 end
 
-# ----------------------------------------------------------------------
-# puv_field????.dat (8E13.5 per line)
-# ----------------------------------------------------------------------
-function gpu_pack_puv_kernel!(packed,xx,yy,p,u,beta,dx,dy,ig,jg)
-    tid=(CUDA.blockIdx().x-1)*CUDA.blockDim().x+CUDA.threadIdx().x
-    if tid<=ig*jg
-        i=div(tid-1,jg)+1
-        j=mod(tid-1,jg)+1
-        uc=(u[i+1,j+1,1]+u[i,j+1,1])*0.5
-        vc=(u[i+1,j+1,2]+u[i+1,j,2])*0.5
-        beta_y=(beta[i+1,j+1,2]+beta[i+1,j,2])*0.5
-        beta_x=(beta[i+1,j+1,1]+beta[i,j+1,1])*0.5
-        vort=-((u[i+1,j+1,1]+u[i,j+1,1])*0.5-(u[i+1,j,1]+u[i,j,1])*0.5)/dy[j+4]+
-            ((u[i+1,j+1,2]+u[i+1,j,2])*0.5-(u[i,j+1,2]+u[i,j,2])*0.5)/dx[i+4]
-        packed[tid,1]=xx[i+4]
-        packed[tid,2]=yy[j+4]
-        packed[tid,3]=p[i+5,j+3]
-        packed[tid,4]=uc
-        packed[tid,5]=vc
-        packed[tid,6]=beta_y
-        packed[tid,7]=beta_x
-        packed[tid,8]=vort
+function field_cache!(s)
+    cache = s.HOST_CACHE[]
+    if cache === nothing
+        cache = Dict{Symbol,Any}()
+        s.HOST_CACHE[] = cache
     end
-    return
+    return cache
 end
 
-@inline function format_puv_cell!(output,format_buffer,values,cell)
-    position=(cell-1)*105+1
-    @inbounds begin
-        position=format_fE!(output,position,values[cell,1],13,5,format_buffer)
-        position=format_fE!(output,position,values[cell,2],13,5,format_buffer)
-        position=format_fE!(output,position,values[cell,3],13,5,format_buffer)
-        position=format_fE!(output,position,values[cell,4],13,5,format_buffer)
-        position=format_fE!(output,position,values[cell,5],13,5,format_buffer)
-        position=format_fE!(output,position,values[cell,6],13,5,format_buffer)
-        position=format_fE!(output,position,values[cell,7],13,5,format_buffer)
-        position=format_fE!(output,position,values[cell,8],13,5,format_buffer)
-        output[position]=UInt8('\n')
+function field_buffer!(cache, key::Symbol, ::Type{T}, dims::Tuple) where T
+    buffer = get!(cache, key) do
+        Array{T}(undef, dims)
+    end
+    size(buffer) == dims || (buffer = cache[key] = Array{T}(undef, dims))
+    return buffer
+end
+
+function initialize_field_file(s; path="TEXTDATA/fields.h5")
+    data = is_gpu_state(s) ? host_state(s, (:XX, :YY, :BETA)) : s
+    ig, jg = s.IG, s.JG
+    cache = field_cache!(s)
+    xx = field_buffer!(cache, :HDF5_XX, Float64, (ig,))
+    yy = field_buffer!(cache, :HDF5_YY, Float64, (jg,))
+    beta_x = field_buffer!(cache, :HDF5_BETA_X, Float64, (ig, jg))
+    beta_y = field_buffer!(cache, :HDF5_BETA_Y, Float64, (ig, jg))
+    copyto!(xx, @view data.XX[5:(ig + 4)])
+    copyto!(yy, @view data.YY[5:(jg + 4)])
+    @inbounds for j in 1:jg, i in 1:ig
+        beta_x[i, j] = (data.BETA[i + 1, j + 1, 1] + data.BETA[i, j + 1, 1]) * 0.5
+        beta_y[i, j] = (data.BETA[i + 1, j + 1, 2] + data.BETA[i + 1, j, 2]) * 0.5
+    end
+    mkpath(dirname(path))
+    HDF5.h5open(path, "w") do file
+        grid = HDF5.create_group(file, "grid")
+        HDF5.write(grid, "xx", xx)
+        HDF5.write(grid, "yy", yy)
+        HDF5.write(grid, "beta_x", beta_x)
+        HDF5.write(grid, "beta_y", beta_y)
+        HDF5.create_group(file, "steps")
+    end
+    return path
+end
+
+function write_puv(s, num, time=nothing; path="TEXTDATA/fields.h5")
+    isfile(path) || initialize_field_file(s; path)
+    data = is_gpu_state(s) ? host_state(s, (:U, :P, :DX, :DY)) : s
+    ig, jg = s.IG, s.JG
+    cache = field_cache!(s)
+    p = field_buffer!(cache, :HDF5_P, Float64, (ig, jg))
+    uc = field_buffer!(cache, :HDF5_UC, Float64, (ig, jg))
+    vc = field_buffer!(cache, :HDF5_VC, Float64, (ig, jg))
+    vort = field_buffer!(cache, :HDF5_VORT, Float64, (ig, jg))
+    u, pressure, dx, dy = data.U, data.P, data.DX, data.DY
+    @inbounds for j in 1:jg, i in 1:ig
+        uc[i, j] = (u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5
+        vc[i, j] = (u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5
+        vort[i, j] = -((u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5 -
+            (u[i + 1, j, 1] + u[i, j, 1]) * 0.5) / dy[j + 4] +
+            ((u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5 -
+            (u[i, j + 1, 2] + u[i, j, 2]) * 0.5) / dx[i + 4]
+        p[i, j] = pressure[i + 5, j + 3]
+    end
+    step_name = @sprintf("%06d", num)
+    HDF5.h5open(path, "r+") do file
+        steps = file["steps"]
+        haskey(steps, step_name) && HDF5.delete_object(steps, step_name)
+        step = HDF5.create_group(steps, step_name)
+        HDF5.write(step, "p", p)
+        HDF5.write(step, "uc", uc)
+        HDF5.write(step, "vc", vc)
+        HDF5.write(step, "vort", vort)
+        time === nothing || (HDF5.attributes(step)["time"] = Float64(time))
     end
     return nothing
-end
-
-function write_puv_packed(s,num,values)
-    ig,jg=s.IG,s.JG
-    ncells=ig*jg
-    nstep=@sprintf("%04d",num%10000)
-    output=reusable_output_buffer(s,:PUV_TEXT_BUFFER,105*ncells)
-    # Thread IDs can include non-default pools, so size the scratch vector by
-    # the maximum Julia thread ID rather than the default-pool thread count.
-    format_buffers=reusable_format_buffers(s,Threads.maxthreadid())
-    if Threads.nthreads()>1
-        Threads.@threads :static for cell in 1:ncells
-            format_puv_cell!(output,format_buffers[Threads.threadid()],values,cell)
-        end
-    else
-        for cell in 1:ncells
-            format_puv_cell!(output,format_buffers[1],values,cell)
-        end
-    end
-    open("TEXTDATA/puv_field"*nstep*".dat","w") do f20
-        write(f20,output)
-    end
-end
-
-function write_puv_gpu!(s,num)
-    ig,jg=s.IG,s.JG
-    ncells=ig*jg
-    packed=s.GPU_PUV[]
-    if !(packed isa CuArray) || size(packed)!=(ncells,8)
-        packed=CUDA.CuArray{Float64}(undef,ncells,8)
-        s.GPU_PUV[]=packed
-    end
-    CUDA.@cuda threads=CUDA_THREADS blocks=cld(ncells,CUDA_THREADS) gpu_pack_puv_kernel!(
-        packed,s.XX,s.YY,s.P,s.U,s.BETA,s.DX,s.DY,ig,jg)
-    cache=s.HOST_CACHE[]
-    if cache===nothing
-        cache=Dict{Symbol,Any}()
-        s.HOST_CACHE[]=cache
-    end
-    host_values=cached_array!(cache,:PUV_PACKED_HOST,Float64,(ncells,8))
-    copyto!(host_values,packed)
-    return write_puv_packed(s,num,host_values)
-end
-
-function write_puv(s, num)
-    is_gpu_state(s) && return write_puv_gpu!(s,num)
-    ig, jg = s.IG, s.JG
-    u, p, beta, xx, yy, dx, dy = s.U, s.P, s.BETA, s.XX, s.YY, s.DX, s.DY
-    nstep = @sprintf("%04d", num % 10000)
-    format_buffer = reusable_output_buffer(s, :PUV_FORMAT_BUFFER, 64)
-    open("TEXTDATA/puv_field" * nstep * ".dat", "w") do f20
-        buffer = reusable_output_buffer(s, :PUV_OUTPUT_BUFFER, PUV_BUFFER_SIZE)
-        position = 1
-        for i in 1:ig, j in 1:jg
-            if position + 104 > length(buffer)
-                write_bytes(f20, buffer, 1, position - 1)
-                position = 1
-            end
-            vort = -((u[i + 1, j + 1, 1] + u[i - 1 + 1, j + 1, 1]) * 0.5 - (u[i + 1, j - 1 + 1, 1] + u[i - 1 + 1, j - 1 + 1, 1]) * 0.5) / dy[j + 4] +
-                ((u[i + 1, j + 1, 2] + u[i + 1, j - 1 + 1, 2]) * 0.5 - (u[i - 1 + 1, j + 1, 2] + u[i - 1 + 1, j - 1 + 1, 2]) * 0.5) / dx[i + 4]
-            position = format_fE!(buffer, position, xx[i + 4], 13, 5, format_buffer)
-            position = format_fE!(buffer, position, yy[j + 4], 13, 5, format_buffer)
-            position = format_fE!(buffer, position, p[i + 5, j + 3], 13, 5, format_buffer)
-            position = format_fE!(buffer, position, (u[i + 1, j + 1, 1] + u[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5, format_buffer)
-            position = format_fE!(buffer, position, (u[i + 1, j + 1, 2] + u[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5, format_buffer)
-            position = format_fE!(buffer, position, (beta[i + 1, j + 1, 2] + beta[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5, format_buffer)
-            position = format_fE!(buffer, position, (beta[i + 1, j + 1, 1] + beta[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5, format_buffer)
-            position = format_fE!(buffer, position, vort, 13, 5, format_buffer)
-            buffer[position] = UInt8('\n')
-            position += 1
-        end
-        write_bytes(f20, buffer, 1, position - 1)
-    end
 end
 
 # ----------------------------------------------------------------------
@@ -1793,9 +1716,12 @@ function gpu_ubc_reduce_kernel!(stats,divs,cfls,usums,lifts,drags,ncells,ig,jg)
     return
 end
 
-function gpu_ubc!(s,num; diagnostics=true)
+function gpu_ubc!(s,num; diagnostics=true, field_time=nothing)
     ig,jg,dt,yl=s.IG,s.JG,s.DT,s.YL
     CUDA.@cuda threads=CUDA_THREADS blocks=cld(max(ig+7,jg),CUDA_THREADS) gpu_ubc_boundary_kernel!(s.U,s.P,ig,jg)
+    if num % FIELD_OUTPUT_INTERVAL == 0
+        write_puv(s, num, field_time)
+    end
     diagnostics || return nothing
     CUDA.@cuda threads=CUDA_THREADS blocks=cuda_blocks(ig,jg) gpu_diag_force_kernel!(
         s.GPU_DIV,s.GPU_CFL,s.GPU_USUM,s.GPU_LIFT,s.GPU_DRAG,
@@ -1809,16 +1735,13 @@ function gpu_ubc!(s,num; diagnostics=true)
     end
     host_stats=cached_pinned_vector!(cache,:GPU_STATS_PINNED,Float64,5)
     copy_device_to_pinned_host!(host_stats,s.GPU_STATS)
-    if num%5==0
-        write_puv(s,num)
-    end
     div=host_stats[1]; cfl=host_stats[2]; usum=host_stats[3]/ig/yl
     cl=2.0*host_stats[4]; cd=2.0*host_stats[5]
     return div,cfl,usum,cl,cd
 end
 
-function ubc!(s, num)
-    is_gpu_state(s) && return gpu_ubc!(s,num)
+function ubc!(s, num; field_time=nothing)
+    is_gpu_state(s) && return gpu_ubc!(s,num; field_time)
     ig, jg, dt, yl = s.IG, s.JG, s.DT, s.YL
     u, p, beta, pdx, pdy, dx, dy = s.U, s.P, s.BETA, s.PDX, s.PDY, s.DX, s.DY
 
@@ -1861,8 +1784,8 @@ function ubc!(s, num)
     end
     usum = usum / Float64(ig) / yl
 
-    if num % 5 == 0
-        write_puv(s, num)
+    if num % FIELD_OUTPUT_INTERVAL == 0
+        write_puv(s, num, field_time)
     end
 
     p_sum = 0.0
@@ -1900,12 +1823,12 @@ function ubc!(s, num)
     return div, cfl, usum, cl, cd
 end
 
-function ubc_for_run!(s, num, diagnostics)
+function ubc_for_run!(s, num, diagnostics; field_time=nothing)
     if is_gpu_state(s)
-        result = gpu_ubc!(s, num; diagnostics)
+        result = gpu_ubc!(s, num; diagnostics, field_time)
         return result === nothing ? (0.0,0.0,0.0,0.0,0.0) : result
     end
-    return ubc!(s, num)
+    return ubc!(s, num; field_time)
 end
 
 # ----------------------------------------------------------------------
@@ -1919,8 +1842,8 @@ function output(s, num, time; write_field=true)
     x, dx, xx, dxx = s.X, s.DX, s.XX, s.DXX
     y, dy, yy, dyy = s.Y, s.DY, s.YY, s.DYY
 
-    if write_field && num % 5 == 0
-        write_puv(s, num)
+    if write_field && num % FIELD_OUTPUT_INTERVAL == 0
+        write_puv(s, num, time)
     end
 
     cmtd1 = "#======================================================"
@@ -2082,7 +2005,8 @@ function run_simulation(setting_file::AbstractString="setting.dat")
     ierr != 0 && return
 
     mkpath("TEXTDATA")
-    div, cfl, usum, cl, cd = ubc_for_run!(s, num, false)
+    initialize_field_file(s)
+    div, cfl, usum, cl, cd = ubc_for_run!(s, num, false; field_time=time)
 
     num += 1
     time += dt
@@ -2090,7 +2014,7 @@ function run_simulation(setting_file::AbstractString="setting.dat")
 
     num == 1 ? fs0!(s) : fs1!(s)
     ncount = fs2!(s)
-    div, cfl, usum, cl, cd = ubc_for_run!(s, num, true)
+    div, cfl, usum, cl, cd = ubc_for_run!(s, num, true; field_time=time)
 
     open("TEXTDATA/time-series.dat", "w") do f1
         println(f1, TS_HEADER)
@@ -2106,7 +2030,7 @@ function run_simulation(setting_file::AbstractString="setting.dat")
 
             fs1!(s)
             ncount = fs2!(s)
-            div, cfl, usum, cl, cd = ubc_for_run!(s, num, num % ng == 0)
+            div, cfl, usum, cl, cd = ubc_for_run!(s, num, num % ng == 0; field_time=time)
             if num % ng == 0
                 line = ts_line(num, time, div, cfl, usum, cl, cd, ncount)
                 println(f1, line)

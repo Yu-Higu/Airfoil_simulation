@@ -7,6 +7,7 @@ module AirfoilSimulation
 
 using Printf
 using Polyester
+using HDF5
 
 export read_setting, read_wing, allocate_sim, calbeta!, fs_predictor!, fs0!, fs1!,
        sor_row, fs2!, write_puv, ubc!, output, seedout, seedin!, main, run_simulation,
@@ -20,7 +21,7 @@ std_oa(::Type{T}, dims...) where {T} = zeros(T, dims...)
 # Fortran Ew.d edit descriptor
 const EFMT = Dict(d => Printf.Format("%." * string(d - 1) * "e") for d in 1:12)
 const SEED_EFMT = Printf.Format("%.16e")
-const PUV_BUFFER_SIZE = 32 * 1024
+const FIELD_OUTPUT_INTERVAL = 5
 function fE(x::Real, w::Int, d::Int)
     xf = Float64(x)
     if !isfinite(xf)
@@ -311,6 +312,7 @@ function allocate_sim(p)
         ROWMAX=zeros(Float64, jg),
         RHS=std_oa(Float64, ig, jg),
         MG_CACHE=Ref{Any}(nothing),
+        HOST_CACHE=Ref{Any}(nothing),
     )
 end
 
@@ -894,42 +896,86 @@ function fs2!(s)
 end
 
 # ----------------------------------------------------------------------
-# puv_field????.dat (8E13.5 per line)
+# HDF5 field output
 # ----------------------------------------------------------------------
-function write_puv(s, num)
-    ig, jg = s.IG, s.JG
-    u, p, beta, xx, yy, dx, dy = s.U, s.P, s.BETA, s.XX, s.YY, s.DX, s.DY
-    nstep = @sprintf("%04d", num % 10000)
-    format_buffer = Vector{UInt8}(undef, 64)
-    open("TEXTDATA/puv_field" * nstep * ".dat", "w") do f20
-        buffer = Vector{UInt8}(undef, PUV_BUFFER_SIZE)
-        position = 1
-        for i in 1:ig, j in 1:jg
-            if position + 104 > length(buffer)
-                write_bytes(f20, buffer, 1, position - 1)
-                position = 1
-            end
-            vort = -((u[i + 1, j + 1, 1] + u[i - 1 + 1, j + 1, 1]) * 0.5 - (u[i + 1, j - 1 + 1, 1] + u[i - 1 + 1, j - 1 + 1, 1]) * 0.5) / dy[j + 4] +
-                ((u[i + 1, j + 1, 2] + u[i + 1, j - 1 + 1, 2]) * 0.5 - (u[i - 1 + 1, j + 1, 2] + u[i - 1 + 1, j - 1 + 1, 2]) * 0.5) / dx[i + 4]
-            position = format_fE!(buffer, position, xx[i + 4], 13, 5, format_buffer)
-            position = format_fE!(buffer, position, yy[j + 4], 13, 5, format_buffer)
-            position = format_fE!(buffer, position, p[i + 5, j + 3], 13, 5, format_buffer)
-            position = format_fE!(buffer, position, (u[i + 1, j + 1, 1] + u[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5, format_buffer)
-            position = format_fE!(buffer, position, (u[i + 1, j + 1, 2] + u[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5, format_buffer)
-            position = format_fE!(buffer, position, (beta[i + 1, j + 1, 2] + beta[i + 1, j - 1 + 1, 2]) * 0.5, 13, 5, format_buffer)
-            position = format_fE!(buffer, position, (beta[i + 1, j + 1, 1] + beta[i - 1 + 1, j + 1, 1]) * 0.5, 13, 5, format_buffer)
-            position = format_fE!(buffer, position, vort, 13, 5, format_buffer)
-            buffer[position] = UInt8('\n')
-            position += 1
-        end
-        write_bytes(f20, buffer, 1, position - 1)
+function field_cache!(s)
+    cache = s.HOST_CACHE[]
+    if cache === nothing
+        cache = Dict{Symbol,Any}()
+        s.HOST_CACHE[] = cache
     end
+    return cache
+end
+
+function field_buffer!(cache, key::Symbol, ::Type{T}, dims::Tuple) where T
+    buffer = get!(cache, key) do
+        Array{T}(undef, dims)
+    end
+    size(buffer) == dims || (buffer = cache[key] = Array{T}(undef, dims))
+    return buffer
+end
+
+function initialize_field_file(s; path="TEXTDATA/fields.h5")
+    ig, jg = s.IG, s.JG
+    cache = field_cache!(s)
+    xx = field_buffer!(cache, :HDF5_XX, Float64, (ig,))
+    yy = field_buffer!(cache, :HDF5_YY, Float64, (jg,))
+    beta_x = field_buffer!(cache, :HDF5_BETA_X, Float64, (ig, jg))
+    beta_y = field_buffer!(cache, :HDF5_BETA_Y, Float64, (ig, jg))
+    copyto!(xx, @view s.XX[5:(ig + 4)])
+    copyto!(yy, @view s.YY[5:(jg + 4)])
+    @inbounds for j in 1:jg, i in 1:ig
+        beta_x[i, j] = (s.BETA[i + 1, j + 1, 1] + s.BETA[i, j + 1, 1]) * 0.5
+        beta_y[i, j] = (s.BETA[i + 1, j + 1, 2] + s.BETA[i + 1, j, 2]) * 0.5
+    end
+    mkpath(dirname(path))
+    HDF5.h5open(path, "w") do file
+        grid = HDF5.create_group(file, "grid")
+        HDF5.write(grid, "xx", xx)
+        HDF5.write(grid, "yy", yy)
+        HDF5.write(grid, "beta_x", beta_x)
+        HDF5.write(grid, "beta_y", beta_y)
+        HDF5.create_group(file, "steps")
+    end
+    return path
+end
+
+function write_puv(s, num, time=nothing; path="TEXTDATA/fields.h5")
+    isfile(path) || initialize_field_file(s; path)
+    ig, jg = s.IG, s.JG
+    cache = field_cache!(s)
+    p = field_buffer!(cache, :HDF5_P, Float64, (ig, jg))
+    uc = field_buffer!(cache, :HDF5_UC, Float64, (ig, jg))
+    vc = field_buffer!(cache, :HDF5_VC, Float64, (ig, jg))
+    vort = field_buffer!(cache, :HDF5_VORT, Float64, (ig, jg))
+    u, pressure, dx, dy = s.U, s.P, s.DX, s.DY
+    @inbounds for j in 1:jg, i in 1:ig
+        uc[i, j] = (u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5
+        vc[i, j] = (u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5
+        vort[i, j] = -((u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5 -
+            (u[i + 1, j, 1] + u[i, j, 1]) * 0.5) / dy[j + 4] +
+            ((u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5 -
+            (u[i, j + 1, 2] + u[i, j, 2]) * 0.5) / dx[i + 4]
+        p[i, j] = pressure[i + 5, j + 3]
+    end
+    step_name = @sprintf("%06d", num)
+    HDF5.h5open(path, "r+") do file
+        steps = file["steps"]
+        haskey(steps, step_name) && HDF5.delete_object(steps, step_name)
+        step = HDF5.create_group(steps, step_name)
+        HDF5.write(step, "p", p)
+        HDF5.write(step, "uc", uc)
+        HDF5.write(step, "vc", vc)
+        HDF5.write(step, "vort", vort)
+        time === nothing || (HDF5.attributes(step)["time"] = Float64(time))
+    end
+    return nothing
 end
 
 # ----------------------------------------------------------------------
 # UBC : boundary conditions, DIV / CFL / mean U, C_L, C_D
 # ----------------------------------------------------------------------
-function ubc!(s, num)
+function ubc!(s, num; field_time=nothing)
     ig, jg, dt, yl = s.IG, s.JG, s.DT, s.YL
     u, p, beta, pdx, pdy, dx, dy = s.U, s.P, s.BETA, s.PDX, s.PDY, s.DX, s.DY
 
@@ -972,8 +1018,8 @@ function ubc!(s, num)
     end
     usum = usum / Float64(ig) / yl
 
-    if num % 5 == 0
-        write_puv(s, num)
+    if num % FIELD_OUTPUT_INTERVAL == 0
+        write_puv(s, num, field_time)
     end
 
     p_sum = 0.0
@@ -1020,8 +1066,8 @@ function output(s, num, time; write_field=true)
     x, dx, xx, dxx = s.X, s.DX, s.XX, s.DXX
     y, dy, yy, dyy = s.Y, s.DY, s.YY, s.DYY
 
-    if write_field && num % 5 == 0
-        write_puv(s, num)
+    if write_field && num % FIELD_OUTPUT_INTERVAL == 0
+        write_puv(s, num, time)
     end
 
     cmtd1 = "#======================================================"
@@ -1182,7 +1228,8 @@ function run_simulation(setting_file::AbstractString="setting.dat")
     ierr != 0 && return
 
     mkpath("TEXTDATA")
-    div, cfl, usum, cl, cd = ubc!(s, num)
+    initialize_field_file(s)
+    div, cfl, usum, cl, cd = ubc!(s, num; field_time=time)
 
     num += 1
     time += dt
@@ -1190,7 +1237,7 @@ function run_simulation(setting_file::AbstractString="setting.dat")
 
     num == 1 ? fs0!(s) : fs1!(s)
     ncount = fs2!(s)
-    div, cfl, usum, cl, cd = ubc!(s, num)
+    div, cfl, usum, cl, cd = ubc!(s, num; field_time=time)
 
     open("TEXTDATA/time-series.dat", "w") do f1
         println(f1, TS_HEADER)
@@ -1206,7 +1253,7 @@ function run_simulation(setting_file::AbstractString="setting.dat")
 
             fs1!(s)
             ncount = fs2!(s)
-            div, cfl, usum, cl, cd = ubc!(s, num)
+            div, cfl, usum, cl, cd = ubc!(s, num; field_time=time)
             if num % ng == 0
                 line = ts_line(num, time, div, cfl, usum, cl, cd, ncount)
                 println(f1, line)

@@ -4,6 +4,7 @@
 
 using Test
 using Printf
+using HDF5
 using AirfoilSimulation
 
 const TEST_SETTING = "test_setting.dat"
@@ -123,38 +124,53 @@ mktempdir() do test_dir
                 calbeta!(S)
                 output(S, 5, 0.0; write_field=false)
                 @test isfile("TEXTDATA/output.dat")
-                @test !isfile("TEXTDATA/puv_field0005.dat")
+                @test !isfile("TEXTDATA/fields.h5")
 
                 output(S, 5, 0.0)
-                @test isfile("TEXTDATA/puv_field0005.dat")
+                @test HDF5.h5open("TEXTDATA/fields.h5", "r") do file
+                    haskey(file["steps"], "000005")
+                end
             end
 
-            @testset "Field output preserves formatted values across chunks" begin
+            @testset "HDF5 field output retains Float64 values and grid layout" begin
                 S = allocate_sim(read_setting(TEST_SETTING))
                 calbeta!(S)
-                expected = IOBuffer()
-                for i in 1:S.IG, j in 1:S.JG
-                    u, p, beta = S.U, S.P, S.BETA
-                    vort = -((u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5 -
-                        (u[i + 1, j, 1] + u[i, j, 1]) * 0.5) / S.DY[j + 4] +
-                        ((u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5 -
-                        (u[i, j + 1, 2] + u[i, j, 2]) * 0.5) / S.DX[i + 4]
-                    values = (
-                        S.XX[i + 4], S.YY[j + 4], p[i + 5, j + 3],
-                        (u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5,
-                        (u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5,
-                        (beta[i + 1, j + 1, 2] + beta[i + 1, j, 2]) * 0.5,
-                        (beta[i + 1, j + 1, 1] + beta[i, j + 1, 1]) * 0.5,
-                        vort,
-                    )
-                    for value in values
-                        print(expected, AirfoilSimulation.fE(value, 13, 5))
+                AirfoilSimulation.initialize_field_file(S)
+                write_puv(S, 10, 0.125)
+                HDF5.h5open("TEXTDATA/fields.h5", "r") do file
+                    grid = file["grid"]
+                    step = file["steps"]["000010"]
+                    @test size(read(grid["xx"])) == (S.IG,)
+                    @test size(read(grid["yy"])) == (S.JG,)
+                    beta_x = read(grid["beta_x"])
+                    beta_y = read(grid["beta_y"])
+                    @test size(beta_x) == (S.IG, S.JG)
+                    @test size(beta_y) == (S.IG, S.JG)
+                    @test eltype(beta_x) == Float64
+                    @test eltype(beta_y) == Float64
+                    @test eltype(read(grid["xx"])) == Float64
+                    @test eltype(read(grid["yy"])) == Float64
+                    @test read(grid["xx"]) == S.XX[5:(S.IG + 4)]
+                    @test read(grid["yy"]) == S.YY[5:(S.JG + 4)]
+                    for field in ("p", "uc", "vc", "vort")
+                        values = read(step[field])
+                        @test eltype(values) == Float64
+                        @test size(values) == (S.IG, S.JG)
                     end
-                    println(expected)
+                    step_time = read(attributes(step)["time"])
+                    @test typeof(step_time) == Float64
+                    @test step_time == 0.125
+                    @test read(step["p"])[1, 1] == S.P[6, 4]
+                    @test read(step["uc"])[1, 1] ==
+                        (S.U[2, 2, 1] + S.U[1, 2, 1]) * 0.5
+                    @test read(step["vc"])[1, 1] ==
+                        (S.U[2, 2, 2] + S.U[2, 1, 2]) * 0.5
+                    expected_vort = -((S.U[2, 2, 1] + S.U[1, 2, 1]) * 0.5 -
+                        (S.U[2, 1, 1] + S.U[1, 1, 1]) * 0.5) / S.DY[5] +
+                        ((S.U[2, 2, 2] + S.U[2, 1, 2]) * 0.5 -
+                        (S.U[1, 2, 2] + S.U[1, 1, 2]) * 0.5) / S.DX[5]
+                    @test read(step["vort"])[1, 1] == expected_vort
                 end
-
-                write_puv(S, 10)
-                @test read("TEXTDATA/puv_field0010.dat", String) == String(take!(expected))
             end
 
             # 境界条件の適用と、発散値・揚抗力計算（UBC）の数値的健全性テスト

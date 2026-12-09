@@ -76,8 +76,29 @@ AirfoilSimulation.run_simulation("setting.dat")
 実行するとカレントディレクトリに以下のファイルが生成されます．
 - `TEXTDATA/time-series.dat`: 各ステップの計算状況（発散値 DIV, CFL数, 平均流速, 揚力係数 $C_L$, 抗力係数 $C_D$, ポアソン反復回数 NCOUNT）
 - `TEXTDATA/output.dat`: 格子情報および翼表面圧力分布サマリー
-- `TEXTDATA/puv_field0000.dat` など: 格子点ごとの流速・圧力場データ
+- `TEXTDATA/fields.h5`: `/grid` に格子座標・翼境界指標を1回保存し，`/steps/000000` などへ圧力，セル中心速度，渦度を `Float64` で保存
 - `seed_u.dat`, `seed_p.dat`, `seed_old.dat`: 計算再開（リスタート）用倍精度データ
+
+### フィールド可視化
+
+可視化には `HDF5.jl` と `Plots.jl`（GR backend）を使用します．
+
+```bash
+julia --project=. -e '
+include("src/Visualization.jl")
+using .Visualization
+
+plot_field("TEXTDATA/fields.h5", 100, :p; output_path="pressure.png")
+plot_field("TEXTDATA/fields.h5", 100, :speed; output_path="speed.png")
+plot_field("TEXTDATA/fields.h5", 100, :Cp; output_path="cp.png")
+plot_velocity("TEXTDATA/fields.h5", 100; output_path="velocity.png")
+plot_streamlines("TEXTDATA/fields.h5", 100; output_path="streamlines.png")
+plot_steps("TEXTDATA/fields.h5", [0, 50, 100], :vort; output_dir="vorticity")
+plot_time_series("TEXTDATA/time-series.dat"; y=:cl, output_path="cl.png")
+'
+```
+
+使用可能な保存量は `:p`, `:uc`, `:vc`, `:vort`, `:beta_x`, `:beta_y`，派生量は速度の大きさ `:speed` と圧力係数 `:Cp` です．`plot_fields` は指定した複数物理量を一括でPNG出力します．
 
 ---
 

@@ -16,8 +16,10 @@ export read_setting, read_wing, allocate_sim, calbeta!, fs_predictor!, fs0!, fs1
 
 const PI_F = 3.141592653589793
 
-# Helper for 1-based standard Array allocation
-std_oa(::Type{T}, dims...) where {T} = zeros(T, dims...)
+# Allocate directly on the GPU when available; retain CPU fallback for tests and
+# systems without CUDA.  This avoids zeroing a host copy before uploading state.
+std_oa(::Type{T}, dims...) where {T} =
+    (CUDA.functional() ? CUDA.zeros(T, dims...) : zeros(T, dims...))
 
 @inline is_gpu_state(s) = s.U isa CuArray
 
@@ -403,12 +405,12 @@ function allocate_sim(p)
         D_N=std_oa(Float64, jg + 1), D_E=std_oa(Float64, ig + 1),
         D_W=std_oa(Float64, ig + 1), D_S=std_oa(Float64, jg + 1),
         PDPHI=std_oa(Float64, ig + 1, jg + 1),
-        ROWMAX=zeros(Float64, jg),
+        ROWMAX=std_oa(Float64, jg),
         RHS=std_oa(Float64, ig, jg),
-        GPU_DIV=zeros(Float64,ig,jg), GPU_CFL=zeros(Float64,ig,jg),
-        GPU_USUM=zeros(Float64,ig,jg), GPU_LIFT=zeros(Float64,ig), GPU_DRAG=zeros(Float64,jg),
-        GPU_P_STN=zeros(Float64,1),
-        GPU_STATS=zeros(Float64,5),
+        GPU_DIV=std_oa(Float64,ig,jg), GPU_CFL=std_oa(Float64,ig,jg),
+        GPU_USUM=std_oa(Float64,ig,jg), GPU_LIFT=std_oa(Float64,ig), GPU_DRAG=std_oa(Float64,jg),
+        GPU_P_STN=std_oa(Float64,1),
+        GPU_STATS=std_oa(Float64,5),
         MG_CACHE=Ref{Any}(nothing),
         # Reusable host-side output snapshots and byte buffers.  This keeps
         # repeated output from allocating a new Array for every device field.
@@ -1557,6 +1559,88 @@ function field_buffer!(cache, key::Symbol, ::Type{T}, dims::Tuple) where T
     return buffer
 end
 
+mutable struct FieldWriteSlot
+    p::Matrix{Float64}
+    uc::Matrix{Float64}
+    vc::Matrix{Float64}
+    vort::Matrix{Float64}
+    num::Int
+    time::Float64
+    has_time::Bool
+end
+
+mutable struct AsyncFieldWriter
+    path::String
+    jobs::Channel{FieldWriteSlot}
+    free::Channel{FieldWriteSlot}
+    slots::Vector{FieldWriteSlot}
+    task::Task
+    failure::Base.RefValue{Any}
+    closed::Bool
+end
+
+function write_field_slot(path::String, slot::FieldWriteSlot)
+    step_name = @sprintf("%06d", slot.num)
+    HDF5.h5open(path, "r+") do file
+        steps = file["steps"]
+        haskey(steps, step_name) && HDF5.delete_object(steps, step_name)
+        step = HDF5.create_group(steps, step_name)
+        HDF5.write(step, "p", slot.p)
+        HDF5.write(step, "uc", slot.uc)
+        HDF5.write(step, "vc", slot.vc)
+        HDF5.write(step, "vort", slot.vort)
+        slot.has_time && (HDF5.attributes(step)["time"] = slot.time)
+    end
+    return nothing
+end
+
+function AsyncFieldWriter(path::AbstractString, ig::Int, jg::Int)
+    slots = [FieldWriteSlot(zeros(Float64, ig, jg), zeros(Float64, ig, jg),
+        zeros(Float64, ig, jg), zeros(Float64, ig, jg), 0, 0.0, false) for _ in 1:2]
+    jobs = Channel{FieldWriteSlot}(length(slots))
+    free = Channel{FieldWriteSlot}(length(slots))
+    foreach(slot -> put!(free, slot), slots)
+    failure = Ref{Any}(nothing)
+    task = Threads.@spawn begin
+        for slot in jobs
+            try
+                failure[] === nothing && write_field_slot(String(path), slot)
+            catch err
+                failure[] = (err, catch_backtrace())
+            finally
+                put!(free, slot)
+            end
+        end
+    end
+    return AsyncFieldWriter(String(path), jobs, free, slots, task, failure, false)
+end
+
+function enqueue_field_write!(writer::AsyncFieldWriter, packed::Vector{Float64},
+                              num::Integer, time, ig::Int, jg::Int)
+    writer.failure[] === nothing || throw(writer.failure[][1])
+    slot = take!(writer.free)
+    n = ig * jg
+    copyto!(vec(slot.p), 1, packed, 1, n)
+    copyto!(vec(slot.uc), 1, packed, n + 1, n)
+    copyto!(vec(slot.vc), 1, packed, 2n + 1, n)
+    copyto!(vec(slot.vort), 1, packed, 3n + 1, n)
+    slot.num = num
+    slot.has_time = time !== nothing
+    slot.has_time && (slot.time = Float64(time))
+    put!(writer.jobs, slot)
+    return nothing
+end
+
+function finish_field_writer!(writer::AsyncFieldWriter)
+    writer.closed && return nothing
+    close(writer.jobs)
+    wait(writer.task)
+    writer.closed = true
+    failure = writer.failure[]
+    failure === nothing || Base.throw(failure[1])
+    return nothing
+end
+
 function initialize_field_file(s; path="TEXTDATA/fields.h5")
     data = is_gpu_state(s) ? host_state(s, (:XX, :YY, :BETA)) : s
     ig, jg = s.IG, s.JG
@@ -1583,24 +1667,71 @@ function initialize_field_file(s; path="TEXTDATA/fields.h5")
     return path
 end
 
-function write_puv(s, num, time=nothing; path="TEXTDATA/fields.h5")
-    isfile(path) || initialize_field_file(s; path)
-    data = is_gpu_state(s) ? host_state(s, (:U, :P, :DX, :DY)) : s
-    ig, jg = s.IG, s.JG
-    cache = field_cache!(s)
-    p = field_buffer!(cache, :HDF5_P, Float64, (ig, jg))
-    uc = field_buffer!(cache, :HDF5_UC, Float64, (ig, jg))
-    vc = field_buffer!(cache, :HDF5_VC, Float64, (ig, jg))
-    vort = field_buffer!(cache, :HDF5_VORT, Float64, (ig, jg))
-    u, pressure, dx, dy = data.U, data.P, data.DX, data.DY
-    @inbounds for j in 1:jg, i in 1:ig
-        uc[i, j] = (u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5
-        vc[i, j] = (u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5
-        vort[i, j] = -((u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5 -
+# Pack the four saved fields into one contiguous device allocation.  This keeps
+# the existing HDF5 shapes while reducing four device-to-host copies to one.
+function gpu_pack_fields_kernel!(packed, u, pressure, dx, dy, ig, jg)
+    tid = (CUDA.blockIdx().x - 1) * CUDA.blockDim().x + CUDA.threadIdx().x
+    n = ig * jg
+    if tid <= n
+        i = mod(tid - 1, ig) + 1
+        j = div(tid - 1, ig) + 1
+        uc = (u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5
+        vc = (u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5
+        vort = -((u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5 -
             (u[i + 1, j, 1] + u[i, j, 1]) * 0.5) / dy[j + 4] +
             ((u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5 -
             (u[i, j + 1, 2] + u[i, j, 2]) * 0.5) / dx[i + 4]
-        p[i, j] = pressure[i + 5, j + 3]
+        @inbounds begin
+            packed[tid] = pressure[i + 5, j + 3]
+            packed[n + tid] = uc
+            packed[2n + tid] = vc
+            packed[3n + tid] = vort
+        end
+    end
+    return
+end
+
+function write_puv(s, num, time=nothing; path="TEXTDATA/fields.h5", writer=nothing)
+    isfile(path) || initialize_field_file(s; path)
+    ig, jg = s.IG, s.JG
+    cache = field_cache!(s)
+    if is_gpu_state(s)
+        packed = get!(cache, :HDF5_PACKED_DEVICE) do
+            CUDA.zeros(Float64, 4 * ig * jg)
+        end
+        length(packed) == 4 * ig * jg || (packed = cache[:HDF5_PACKED_DEVICE] = CUDA.zeros(Float64, 4 * ig * jg))
+        host_packed = cached_pinned_vector!(cache, :HDF5_PACKED_PINNED, Float64, 4 * ig * jg)
+        CUDA.@cuda threads=CUDA_THREADS blocks=cld(ig * jg, CUDA_THREADS) gpu_pack_fields_kernel!(
+            packed, s.U, s.P, s.DX, s.DY, ig, jg)
+        copy_device_to_pinned_host!(host_packed, packed)
+        if writer !== nothing
+            enqueue_field_write!(writer, host_packed, num, time, ig, jg)
+            return nothing
+        end
+        p = field_buffer!(cache, :HDF5_P, Float64, (ig, jg))
+        uc = field_buffer!(cache, :HDF5_UC, Float64, (ig, jg))
+        vc = field_buffer!(cache, :HDF5_VC, Float64, (ig, jg))
+        vort = field_buffer!(cache, :HDF5_VORT, Float64, (ig, jg))
+        n = ig * jg
+        copyto!(vec(p), 1, host_packed, 1, n)
+        copyto!(vec(uc), 1, host_packed, n + 1, n)
+        copyto!(vec(vc), 1, host_packed, 2n + 1, n)
+        copyto!(vec(vort), 1, host_packed, 3n + 1, n)
+    else
+        p = field_buffer!(cache, :HDF5_P, Float64, (ig, jg))
+        uc = field_buffer!(cache, :HDF5_UC, Float64, (ig, jg))
+        vc = field_buffer!(cache, :HDF5_VC, Float64, (ig, jg))
+        vort = field_buffer!(cache, :HDF5_VORT, Float64, (ig, jg))
+        u, pressure, dx, dy = s.U, s.P, s.DX, s.DY
+        @inbounds for j in 1:jg, i in 1:ig
+            uc[i, j] = (u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5
+            vc[i, j] = (u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5
+            vort[i, j] = -((u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5 -
+                (u[i + 1, j, 1] + u[i, j, 1]) * 0.5) / dy[j + 4] +
+                ((u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5 -
+                (u[i, j + 1, 2] + u[i, j, 2]) * 0.5) / dx[i + 4]
+            p[i, j] = pressure[i + 5, j + 3]
+        end
     end
     step_name = @sprintf("%06d", num)
     HDF5.h5open(path, "r+") do file
@@ -1716,11 +1847,11 @@ function gpu_ubc_reduce_kernel!(stats,divs,cfls,usums,lifts,drags,ncells,ig,jg)
     return
 end
 
-function gpu_ubc!(s,num; diagnostics=true, field_time=nothing)
+function gpu_ubc!(s,num; diagnostics=true, field_time=nothing, field_writer=nothing)
     ig,jg,dt,yl=s.IG,s.JG,s.DT,s.YL
     CUDA.@cuda threads=CUDA_THREADS blocks=cld(max(ig+7,jg),CUDA_THREADS) gpu_ubc_boundary_kernel!(s.U,s.P,ig,jg)
     if num % FIELD_OUTPUT_INTERVAL == 0
-        write_puv(s, num, field_time)
+        write_puv(s, num, field_time; writer=field_writer)
     end
     diagnostics || return nothing
     CUDA.@cuda threads=CUDA_THREADS blocks=cuda_blocks(ig,jg) gpu_diag_force_kernel!(
@@ -1823,9 +1954,9 @@ function ubc!(s, num; field_time=nothing)
     return div, cfl, usum, cl, cd
 end
 
-function ubc_for_run!(s, num, diagnostics; field_time=nothing)
+function ubc_for_run!(s, num, diagnostics; field_time=nothing, field_writer=nothing)
     if is_gpu_state(s)
-        result = gpu_ubc!(s, num; diagnostics, field_time)
+        result = gpu_ubc!(s, num; diagnostics, field_time, field_writer)
         return result === nothing ? (0.0,0.0,0.0,0.0,0.0) : result
     end
     return ubc!(s, num; field_time)
@@ -2006,41 +2137,49 @@ function run_simulation(setting_file::AbstractString="setting.dat")
 
     mkpath("TEXTDATA")
     initialize_field_file(s)
-    div, cfl, usum, cl, cd = ubc_for_run!(s, num, false; field_time=time)
+    field_writer = is_gpu_state(s) ? AsyncFieldWriter("TEXTDATA/fields.h5", s.IG, s.JG) : nothing
+    try
+        div, cfl, usum, cl, cd = ubc_for_run!(s, num, false;
+            field_time=time, field_writer)
 
-    num += 1
-    time += dt
-    avetim += dt
+        num += 1
+        time += dt
+        avetim += dt
 
-    num == 1 ? fs0!(s) : fs1!(s)
-    ncount = fs2!(s)
-    div, cfl, usum, cl, cd = ubc_for_run!(s, num, true; field_time=time)
+        num == 1 ? fs0!(s) : fs1!(s)
+        ncount = fs2!(s)
+        div, cfl, usum, cl, cd = ubc_for_run!(s, num, true;
+            field_time=time, field_writer)
 
-    open("TEXTDATA/time-series.dat", "w") do f1
-        println(f1, TS_HEADER)
-        println(TS_HEADER)
-        line = ts_line(num, time, div, cfl, usum, cl, cd, ncount)
-        println(f1, line)
-        println(line)
+        open("TEXTDATA/time-series.dat", "w") do f1
+            println(f1, TS_HEADER)
+            println(TS_HEADER)
+            line = ts_line(num, time, div, cfl, usum, cl, cd, ncount)
+            println(f1, line)
+            println(line)
 
-        for nst in 2:nc
-            num += 1
-            time += dt
-            avetim += dt
+            for nst in 2:nc
+                num += 1
+                time += dt
+                avetim += dt
 
-            fs1!(s)
-            ncount = fs2!(s)
-            div, cfl, usum, cl, cd = ubc_for_run!(s, num, num % ng == 0; field_time=time)
-            if num % ng == 0
-                line = ts_line(num, time, div, cfl, usum, cl, cd, ncount)
-                println(f1, line)
-                println(line)
+                fs1!(s)
+                ncount = fs2!(s)
+                div, cfl, usum, cl, cd = ubc_for_run!(s, num, num % ng == 0;
+                    field_time=time, field_writer)
+                if num % ng == 0
+                    line = ts_line(num, time, div, cfl, usum, cl, cd, ncount)
+                    println(f1, line)
+                    println(line)
+                end
             end
         end
-    end
 
-    seedout(s, num, time)
-    output(s, num, time; write_field=false)
+        seedout(s, num, time)
+        output(s, num, time; write_field=false)
+    finally
+        field_writer === nothing || finish_field_writer!(field_writer)
+    end
     return nothing
 end
 

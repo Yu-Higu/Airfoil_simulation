@@ -1563,7 +1563,6 @@ mutable struct FieldWriteSlot
     p::Matrix{Float64}
     uc::Matrix{Float64}
     vc::Matrix{Float64}
-    vort::Matrix{Float64}
     num::Int
     time::Float64
     has_time::Bool
@@ -1588,7 +1587,6 @@ function write_field_slot(path::String, slot::FieldWriteSlot)
         HDF5.write(step, "p", slot.p)
         HDF5.write(step, "uc", slot.uc)
         HDF5.write(step, "vc", slot.vc)
-        HDF5.write(step, "vort", slot.vort)
         slot.has_time && (HDF5.attributes(step)["time"] = slot.time)
     end
     return nothing
@@ -1596,7 +1594,7 @@ end
 
 function AsyncFieldWriter(path::AbstractString, ig::Int, jg::Int)
     slots = [FieldWriteSlot(zeros(Float64, ig, jg), zeros(Float64, ig, jg),
-        zeros(Float64, ig, jg), zeros(Float64, ig, jg), 0, 0.0, false) for _ in 1:2]
+        zeros(Float64, ig, jg), 0, 0.0, false) for _ in 1:2]
     jobs = Channel{FieldWriteSlot}(length(slots))
     free = Channel{FieldWriteSlot}(length(slots))
     foreach(slot -> put!(free, slot), slots)
@@ -1623,7 +1621,6 @@ function enqueue_field_write!(writer::AsyncFieldWriter, packed::Vector{Float64},
     copyto!(vec(slot.p), 1, packed, 1, n)
     copyto!(vec(slot.uc), 1, packed, n + 1, n)
     copyto!(vec(slot.vc), 1, packed, 2n + 1, n)
-    copyto!(vec(slot.vort), 1, packed, 3n + 1, n)
     slot.num = num
     slot.has_time = time !== nothing
     slot.has_time && (slot.time = Float64(time))
@@ -1667,9 +1664,8 @@ function initialize_field_file(s; path="TEXTDATA/fields.h5")
     return path
 end
 
-# Pack the four saved fields into one contiguous device allocation.  This keeps
-# the existing HDF5 shapes while reducing four device-to-host copies to one.
-function gpu_pack_fields_kernel!(packed, u, pressure, dx, dy, ig, jg)
+# Pack the three saved fields into one contiguous device allocation.
+function gpu_pack_fields_kernel!(packed, u, pressure, ig, jg)
     tid = (CUDA.blockIdx().x - 1) * CUDA.blockDim().x + CUDA.threadIdx().x
     n = ig * jg
     if tid <= n
@@ -1677,15 +1673,10 @@ function gpu_pack_fields_kernel!(packed, u, pressure, dx, dy, ig, jg)
         j = div(tid - 1, ig) + 1
         uc = (u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5
         vc = (u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5
-        vort = -((u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5 -
-            (u[i + 1, j, 1] + u[i, j, 1]) * 0.5) / dy[j + 4] +
-            ((u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5 -
-            (u[i, j + 1, 2] + u[i, j, 2]) * 0.5) / dx[i + 4]
         @inbounds begin
             packed[tid] = pressure[i + 5, j + 3]
             packed[n + tid] = uc
             packed[2n + tid] = vc
-            packed[3n + tid] = vort
         end
     end
     return
@@ -1697,12 +1688,12 @@ function write_puv(s, num, time=nothing; path="TEXTDATA/fields.h5", writer=nothi
     cache = field_cache!(s)
     if is_gpu_state(s)
         packed = get!(cache, :HDF5_PACKED_DEVICE) do
-            CUDA.zeros(Float64, 4 * ig * jg)
+            CUDA.zeros(Float64, 3 * ig * jg)
         end
-        length(packed) == 4 * ig * jg || (packed = cache[:HDF5_PACKED_DEVICE] = CUDA.zeros(Float64, 4 * ig * jg))
-        host_packed = cached_pinned_vector!(cache, :HDF5_PACKED_PINNED, Float64, 4 * ig * jg)
+        length(packed) == 3 * ig * jg || (packed = cache[:HDF5_PACKED_DEVICE] = CUDA.zeros(Float64, 3 * ig * jg))
+        host_packed = cached_pinned_vector!(cache, :HDF5_PACKED_PINNED, Float64, 3 * ig * jg)
         CUDA.@cuda threads=CUDA_THREADS blocks=cld(ig * jg, CUDA_THREADS) gpu_pack_fields_kernel!(
-            packed, s.U, s.P, s.DX, s.DY, ig, jg)
+            packed, s.U, s.P, ig, jg)
         copy_device_to_pinned_host!(host_packed, packed)
         if writer !== nothing
             enqueue_field_write!(writer, host_packed, num, time, ig, jg)
@@ -1711,25 +1702,18 @@ function write_puv(s, num, time=nothing; path="TEXTDATA/fields.h5", writer=nothi
         p = field_buffer!(cache, :HDF5_P, Float64, (ig, jg))
         uc = field_buffer!(cache, :HDF5_UC, Float64, (ig, jg))
         vc = field_buffer!(cache, :HDF5_VC, Float64, (ig, jg))
-        vort = field_buffer!(cache, :HDF5_VORT, Float64, (ig, jg))
         n = ig * jg
         copyto!(vec(p), 1, host_packed, 1, n)
         copyto!(vec(uc), 1, host_packed, n + 1, n)
         copyto!(vec(vc), 1, host_packed, 2n + 1, n)
-        copyto!(vec(vort), 1, host_packed, 3n + 1, n)
     else
         p = field_buffer!(cache, :HDF5_P, Float64, (ig, jg))
         uc = field_buffer!(cache, :HDF5_UC, Float64, (ig, jg))
         vc = field_buffer!(cache, :HDF5_VC, Float64, (ig, jg))
-        vort = field_buffer!(cache, :HDF5_VORT, Float64, (ig, jg))
-        u, pressure, dx, dy = s.U, s.P, s.DX, s.DY
+        u, pressure = s.U, s.P
         @inbounds for j in 1:jg, i in 1:ig
             uc[i, j] = (u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5
             vc[i, j] = (u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5
-            vort[i, j] = -((u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5 -
-                (u[i + 1, j, 1] + u[i, j, 1]) * 0.5) / dy[j + 4] +
-                ((u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5 -
-                (u[i, j + 1, 2] + u[i, j, 2]) * 0.5) / dx[i + 4]
             p[i, j] = pressure[i + 5, j + 3]
         end
     end
@@ -1741,7 +1725,6 @@ function write_puv(s, num, time=nothing; path="TEXTDATA/fields.h5", writer=nothi
         HDF5.write(step, "p", p)
         HDF5.write(step, "uc", uc)
         HDF5.write(step, "vc", vc)
-        HDF5.write(step, "vort", vort)
         time === nothing || (HDF5.attributes(step)["time"] = Float64(time))
     end
     return nothing

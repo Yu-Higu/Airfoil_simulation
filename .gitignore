@@ -4,6 +4,8 @@
 /project/01_Porting_code_from_fortran/seed_old.dat
 *:Zone.Identifier
 /TEXTDATA
+/plots
+/presentation
 seed_u.dat
 seed_p.dat
 seed_old.dat

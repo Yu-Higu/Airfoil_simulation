@@ -117,7 +117,6 @@ end
 # Fortran Ew.d edit descriptor
 const EFMT = Dict(d => Printf.Format("%." * string(d - 1) * "e") for d in 1:12)
 const SEED_EFMT = Printf.Format("%.16e")
-const FIELD_OUTPUT_INTERVAL = 5
 function fE(x::Real, w::Int, d::Int)
     xf = Float64(x)
     if !isfinite(xf)
@@ -1833,7 +1832,7 @@ end
 function gpu_ubc!(s,num; diagnostics=true, field_time=nothing, field_writer=nothing)
     ig,jg,dt,yl=s.IG,s.JG,s.DT,s.YL
     CUDA.@cuda threads=CUDA_THREADS blocks=cld(max(ig+7,jg),CUDA_THREADS) gpu_ubc_boundary_kernel!(s.U,s.P,ig,jg)
-    if num % FIELD_OUTPUT_INTERVAL == 0
+    if num % s.NG == 0
         write_puv(s, num, field_time; writer=field_writer)
     end
     diagnostics || return nothing
@@ -1898,7 +1897,7 @@ function ubc!(s, num; field_time=nothing)
     end
     usum = usum / Float64(ig) / yl
 
-    if num % FIELD_OUTPUT_INTERVAL == 0
+    if num % s.NG == 0
         write_puv(s, num, field_time)
     end
 
@@ -1950,13 +1949,13 @@ end
 # ----------------------------------------------------------------------
 function output(s, num, time; write_field=true)
     is_gpu_state(s) && return output(host_state(s,(:IG,:JG,:LY,:P,:BETA,:X,:DX,:XX,:DXX,
-        :Y,:DY,:YY,:DYY,:NWING,:DT,:RE,:XL,:YL,:DEG,:U,:HOST_CACHE)),num,time;write_field)
+        :Y,:DY,:YY,:DYY,:NWING,:DT,:RE,:XL,:YL,:DEG,:U,:NG,:HOST_CACHE)),num,time;write_field)
     ig, jg, ly = s.IG, s.JG, s.LY
     p, beta = s.P, s.BETA
     x, dx, xx, dxx = s.X, s.DX, s.XX, s.DXX
     y, dy, yy, dyy = s.Y, s.DY, s.YY, s.DYY
 
-    if write_field && num % FIELD_OUTPUT_INTERVAL == 0
+    if write_field && num % s.NG == 0
         write_puv(s, num, time)
     end
 
@@ -2108,6 +2107,7 @@ end
 # ----------------------------------------------------------------------
 function run_simulation(setting_file::AbstractString="setting.dat")
     p = read_setting(setting_file)
+    p.NG >= 1 || throw(ArgumentError("setting.dat must specify NG >= 1"))
     s = allocate_sim(p)
     dt, nc, ng = s.DT, s.NC, s.NG
 

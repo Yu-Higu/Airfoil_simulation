@@ -165,6 +165,9 @@ plot_velocity_by_time("TEXTDATA/fields.h5"; dt=0.1)
 # 0.1秒刻みで「渦度コンター + 速度ベクトル」を plots/velocity_vort/ に出力
 plot_vorticity_velocity_by_time("TEXTDATA/fields.h5"; dt=0.1)
 
+# 0.1秒刻みで「流線」を plots/streamlines/ に出力
+plot_streamlines_by_time("TEXTDATA/fields.h5"; dt=0.1)
+
 # 0.1秒刻みで圧力コンターのみを plots/p/ に出力
 plot_steps_by_time("TEXTDATA/fields.h5", :p; dt=0.1)
 

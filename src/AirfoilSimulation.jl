@@ -21,7 +21,6 @@ std_oa(::Type{T}, dims...) where {T} = zeros(T, dims...)
 # Fortran Ew.d edit descriptor
 const EFMT = Dict(d => Printf.Format("%." * string(d - 1) * "e") for d in 1:12)
 const SEED_EFMT = Printf.Format("%.16e")
-const FIELD_OUTPUT_INTERVAL = 5
 function fE(x::Real, w::Int, d::Int)
     xf = Float64(x)
     if !isfinite(xf)
@@ -1012,7 +1011,7 @@ function ubc!(s, num; field_time=nothing)
     end
     usum = usum / Float64(ig) / yl
 
-    if num % FIELD_OUTPUT_INTERVAL == 0
+    if num % s.NG == 0
         write_puv(s, num, field_time)
     end
 
@@ -1060,7 +1059,7 @@ function output(s, num, time; write_field=true)
     x, dx, xx, dxx = s.X, s.DX, s.XX, s.DXX
     y, dy, yy, dyy = s.Y, s.DY, s.YY, s.DYY
 
-    if write_field && num % FIELD_OUTPUT_INTERVAL == 0
+    if write_field && num % s.NG == 0
         write_puv(s, num, time)
     end
 
@@ -1211,6 +1210,7 @@ end
 # ----------------------------------------------------------------------
 function run_simulation(setting_file::AbstractString="setting.dat")
     p = read_setting(setting_file)
+    p.NG >= 1 || throw(ArgumentError("setting.dat must specify NG >= 1"))
     s = allocate_sim(p)
     dt, nc, ng = s.DT, s.NC, s.NG
 

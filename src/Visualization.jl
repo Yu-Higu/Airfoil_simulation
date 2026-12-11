@@ -8,9 +8,15 @@ export available_steps, available_times, select_steps_by_time,
        plot_field, plot_fields, plot_steps, plot_steps_by_time,
        plot_velocity, plot_velocity_by_time,
        plot_vorticity_velocity, plot_vorticity_velocity_by_time,
-       plot_streamlines, plot_time_series
+       plot_streamlines, plot_streamlines_by_time,
+       plot_time_series, plot_aerodynamic_coefficients
 
-const DEFAULT_COLORMAP = :cividis
+const DEFAULT_COLORMAP = :viridis
+const DEFAULT_DIVERGING_COLORMAP = :RdBu
+
+function _default_colormap(field::Symbol)
+    return field in (:p, :Cp, :vort) ? Plots.cgrad(DEFAULT_DIVERGING_COLORMAP, rev=true) : DEFAULT_COLORMAP
+end
 
 function available_steps(path::AbstractString="TEXTDATA/fields.h5")
     return HDF5.h5open(path, "r") do file
@@ -160,7 +166,7 @@ function read_time_series(path::AbstractString="TEXTDATA/time-series.dat")
 end
 
 function _plot_field_data(grid, values, field; title=string(field), levels=30,
-                          overlay_airfoil=true, color=DEFAULT_COLORMAP,
+                          overlay_airfoil=true, color=_default_colormap(field),
                           linecolor=:transparent, linewidth=0,
                           legend=false, colorbar=true, kwargs...)
     plot = Plots.contourf(grid.xx, grid.yy, permutedims(values);
@@ -197,27 +203,44 @@ function plot_fields(path::AbstractString, step::Integer, fields;
         kwargs...) for field in fields)
 end
 
+function _quantile(sorted_vals::AbstractVector, q::Real)
+    isempty(sorted_vals) && return NaN
+    pos = 1 + q * (length(sorted_vals) - 1)
+    lo = floor(Int, pos)
+    hi = ceil(Int, pos)
+    lo == hi && return Float64(sorted_vals[lo])
+    t = pos - lo
+    return (1 - t) * sorted_vals[lo] + t * sorted_vals[hi]
+end
+
 function _compute_clims(path::AbstractString, steps, field::Symbol;
                         reference_pressure::Real=0.0, density::Real=1.0,
                         freestream_velocity::Real=1.0)
-    cmin, cmax = Inf, -Inf
-    for step in steps
+    step_list = collect(steps)
+    isempty(step_list) && return nothing
+    # 初期の過渡的な異常値を避けるため、後半50%のステップを基準にする
+    ref_steps = step_list[max(1, fld(length(step_list), 2) + 1):end]
+    samples = Float64[]
+    for step in ref_steps
         vals = read_field(path, step, field; reference_pressure, density, freestream_velocity)
         for v in vals
-            if isfinite(v)
-                v < cmin && (cmin = v)
-                v > cmax && (cmax = v)
-            end
+            isfinite(v) && push!(samples, Float64(v))
         end
     end
-    if !isfinite(cmin) || !isfinite(cmax)
-        return nothing
+    isempty(samples) && return nothing
+    sort!(samples)
+    q_low = _quantile(samples, 0.05)
+    q_high = _quantile(samples, 0.95)
+    if field in (:p, :Cp, :vort)
+        m = max(abs(q_low), abs(q_high))
+        m = m > 0 ? m : 1e-6
+        return (-m, m)
     end
-    if cmin == cmax
-        delta = max(abs(cmin) * 1e-6, 1e-6)
-        return (cmin - delta, cmax + delta)
+    if q_low == q_high
+        delta = max(abs(q_low) * 1e-6, 1e-6)
+        return (q_low - delta, q_high + delta)
     end
-    return (cmin, cmax)
+    return (q_low, q_high)
 end
 
 function plot_steps(path::AbstractString, steps, field::Symbol;
@@ -271,8 +294,9 @@ end
 
 function _sample_vector_indices(coords::AbstractVector, n::Integer)
     n > 0 || throw(ArgumentError("vector count must be positive"))
-    targets = range(first(coords), last(coords), length=n)
-    return unique([argmin(abs.(coords .- target)) for target in targets])
+    len = length(coords)
+    n >= len && return collect(1:len)
+    return unique(round.(Int, range(1, len, length=n)))
 end
 
 function plot_velocity(path::AbstractString, step::Integer;
@@ -299,12 +323,13 @@ function plot_velocity(path::AbstractString, step::Integer;
         dx_sample = length(ix) > 1 ? (last(grid.xx) - first(grid.xx)) / (length(ix) - 1) : (last(grid.xx) - first(grid.xx))
         dy_sample = length(iy) > 1 ? (last(grid.yy) - first(grid.yy)) / (length(iy) - 1) : (last(grid.yy) - first(grid.yy))
         max_speed = maximum(hypot.(u_sub, v_sub))
-        max_speed > 0 ? 0.8 * min(dx_sample, dy_sample) / max_speed : 1.0
+        max_speed > 0 ? 1.5 * min(dx_sample, dy_sample) / max_speed : 1.0
     else
         Float64(arrow_scale)
     end
     Plots.quiver!(plot, vec(xcoords), vec(ycoords);
         quiver=(u_sub .* scale, v_sub .* scale),
+        arrow=Plots.arrow(:closed, :head, 0.04, 0.04),
         color=vector_color, linewidth=vector_linewidth, label=false)
     output_path === nothing || Plots.savefig(plot, output_path)
     return plot
@@ -391,6 +416,21 @@ function plot_streamlines(path::AbstractString, step::Integer;
     return plot
 end
 
+function plot_streamlines_by_time(path::AbstractString="TEXTDATA/fields.h5";
+                                  dt::Real=0.1,
+                                  t_start::Union{Nothing,Real}=nothing,
+                                  t_end::Union{Nothing,Real}=nothing,
+                                  output_dir::AbstractString=joinpath("plots", "streamlines"),
+                                  extension::AbstractString="png",
+                                  time_series_path::AbstractString="TEXTDATA/time-series.dat",
+                                  kwargs...)
+    mkpath(output_dir)
+    selected = select_steps_by_time(path; dt, t_start, t_end, time_series_path)
+    return Dict(entry.step => plot_streamlines(path, entry.step;
+        output_path=joinpath(output_dir, "streamlines_t$(lpad(string(round(entry.time; digits=4)), 6, '0')).$(extension)"),
+        kwargs...) for entry in selected)
+end
+
 function plot_time_series(path::AbstractString="TEXTDATA/time-series.dat";
                           x::Symbol=:time, y::Symbol=:cl,
                           output_path::Union{Nothing,AbstractString}=nothing)
@@ -400,6 +440,21 @@ function plot_time_series(path::AbstractString="TEXTDATA/time-series.dat";
     plot = Plots.plot(getproperty(data, x), getproperty(data, y);
         xlabel=string(x), ylabel=string(y), label=string(y))
     output_path === nothing || Plots.savefig(plot, output_path)
+    return plot
+end
+
+function plot_aerodynamic_coefficients(path::AbstractString="TEXTDATA/time-series.dat";
+                                       t_start::Real=0.05,
+                                       output_path::Union{Nothing,AbstractString}=joinpath("plots", "aerodynamic_coefficients.png"))
+    data = read_time_series(path)
+    mask = data.time .>= t_start
+    t = data.time[mask]
+    cl = data.cl[mask]
+    cd = data.cd[mask]
+    p1 = Plots.plot(t, cl; xlabel="", ylabel="C_L", label="C_L", color=:blue, linewidth=1.5)
+    p2 = Plots.plot(t, cd; xlabel="time [s]", ylabel="C_D", label="C_D", color=:red, linewidth=1.5)
+    plot = Plots.plot(p1, p2; layout=(2, 1), size=(800, 600))
+    output_path === nothing || (mkpath(dirname(output_path)); Plots.savefig(plot, output_path))
     return plot
 end
 

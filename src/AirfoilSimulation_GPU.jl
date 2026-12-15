@@ -169,6 +169,22 @@ end
     end
 end
 
+@inline function append_fixed_int!(buffer::Vector{UInt8}, position::Int,
+                                   value::Int, width::Int)
+    # The formatted output indices are nonnegative. Keep the same minimum
+    # field width as Printf's `%Nd`, expanding naturally for larger indices.
+    digits = ndigits(value)
+    position = append_repeated!(buffer, position, UInt8(' '), max(width - digits, 0))
+    divisor = 10 ^ (digits - 1)
+    while divisor > 0
+        buffer[position] = UInt8(Int('0') + div(value, divisor))
+        value = rem(value, divisor)
+        position += 1
+        divisor = div(divisor, 10)
+    end
+    return position
+end
+
 @inline function write_unsigned(io::IO, value::Int)
     if value >= 100
         write(io, UInt8(Int('0') + div(value, 100)))
@@ -326,6 +342,28 @@ function write_seed_value(io::IO, value::Real, buffer::Vector{UInt8})
     return
 end
 
+@inline function append_seed_value!(output::Vector{UInt8}, position::Int,
+                                    value::Real, format_buffer::Vector{UInt8})
+    formatted_end = Printf.format(format_buffer, 1, SEED_EFMT, Float64(value))
+    copyto!(output, position, format_buffer, 1, formatted_end - 1)
+    output[position + formatted_end - 1] = UInt8('\n')
+    return position + formatted_end
+end
+
+function write_seed_values!(io::IO, values, output::Vector{UInt8},
+                            format_buffer::Vector{UInt8})
+    position = 1
+    @inbounds for value in values
+        position = append_seed_value!(output, position, value, format_buffer)
+        if position > length(output) - 32
+            write_bytes(io, output, 1, position - 1)
+            position = 1
+        end
+    end
+    position > 1 && write_bytes(io, output, 1, position - 1)
+    return nothing
+end
+
 a71(s::AbstractString) = first(rpad(s, 71), 71)
 
 parse_f(s) = parse(Float64, replace(strip(s), r"[dD]" => "e"))
@@ -351,11 +389,17 @@ function read_setting(file::AbstractString)
     dt = parse_f(first_token(lines[6]))
     nc = parse(Int, first_token(lines[7]))
     ng = parse(Int, first_token(lines[8]))
+    field_ng = ng
+    if length(lines) >= 12
+        field_tokens = split(lines[12], r"[\s,]+"; keepempty=false)
+        isempty(field_tokens) || (field_ng = parse(Int, field_tokens[1]))
+    end
     xl = parse_f(first_token(lines[9]))
     yl = parse_f(first_token(lines[10]))
     nwing = String(strip(first_token(lines[11]), ['\'', '"']))
     return (;
         IG=ig, JG=jg, IGS=igs, RE=re, DEG=deg, DT=dt, NC=nc, NG=ng,
+        FIELD_NG=field_ng,
         XL=xl, YL=yl, NWING=nwing,
     )
 end
@@ -374,7 +418,7 @@ function allocate_sim(p)
 
     state = (;
         IG=ig, JG=jg, LX=lx, LY=ly,
-        RE=p.RE, DEG=p.DEG, DT=p.DT, NC=p.NC, NG=p.NG,
+        RE=p.RE, DEG=p.DEG, DT=p.DT, NC=p.NC, NG=p.NG, FIELD_NG=p.FIELD_NG,
         XL=p.XL, YL=p.YL, NWING=p.NWING,
         # U, UT: 0:(ig+1), 0:(jg+1) -> 1:(ig+2), 1:(jg+2) (shift +1)
         U=std_oa(Float64, ig + 2, jg + 2, 2),
@@ -1091,16 +1135,22 @@ function gpu_boundary_kernel!(v, nx, ny)
     return
 end
 
+@inline function gpu_residual_and_diag(v, wx, ex, sy, nyc, b, i, j)
+    ii, jj = i + 5, j + 3
+    w, e, south, north = wx[i+1], ex[i+1], sy[j+1], nyc[j+1]
+    diag = w + e + south + north
+    ri = @fastmath b[i,j] - (w*v[ii-1,jj] + e*v[ii+1,jj] +
+        south*v[ii,jj-1] + north*v[ii,jj+1] - diag*v[ii,jj])
+    return ri, diag
+end
+
 function gpu_residual_kernel!(r, partial_max, v, wx, ex, sy, nyc, b, nx, ny,
                               ::Val{CHECK_MAX}, p, p_ref) where {CHECK_MAX}
     i = (CUDA.blockIdx().x - 1) * CUDA.blockDim().x + CUDA.threadIdx().x
     j = (CUDA.blockIdx().y - 1) * CUDA.blockDim().y + CUDA.threadIdx().y
     local_max=0.0
     if i <= nx && j <= ny
-        ii, jj = i + 5, j + 3
-        w, e, s, n = wx[i+1], ex[i+1], sy[j+1], nyc[j+1]
-        diag = w + e + s + n
-        ri = @fastmath b[i,j] - (w*v[ii-1,jj] + e*v[ii+1,jj] + s*v[ii,jj-1] + n*v[ii,jj+1] - diag*v[ii,jj])
+        ri, diag = gpu_residual_and_diag(v,wx,ex,sy,nyc,b,i,j)
         r[i,j] = ri
         if CHECK_MAX
             local_max=@fastmath abs(ri)/diag
@@ -1161,22 +1211,28 @@ function gpu_pressure_reference_kernel!(p,p_ref,phi)
     return
 end
 
-function gpu_restrict_kernel!(coarse, fine, nx, ny)
-    tid = (CUDA.blockIdx().x - 1) * CUDA.blockDim().x + CUDA.threadIdx().x
-    if tid <= nx * ny
-        i = mod(tid - 1, nx) + 1
-        j = div(tid - 1, nx) + 1
+function gpu_restrict_residual_zero_kernel!(coarse, coarse_v, fine_v,
+                                            wx, ex, sy, nyc, b, nx, ny)
+    i = (CUDA.blockIdx().x - 1) * CUDA.blockDim().x + CUDA.threadIdx().x
+    j = (CUDA.blockIdx().y - 1) * CUDA.blockDim().y + CUDA.threadIdx().y
+    if i <= nx + 9 && j <= ny + 5
+        coarse_v[i,j] = 0.0
+    end
+    if i <= nx && j <= ny
         ii, jj = 2i - 1, 2j - 1
-        coarse[i,j] = 0.25 * (fine[ii,jj] + fine[ii+1,jj] + fine[ii,jj+1] + fine[ii+1,jj+1])
+        r11, _ = gpu_residual_and_diag(fine_v,wx,ex,sy,nyc,b,ii,jj)
+        r21, _ = gpu_residual_and_diag(fine_v,wx,ex,sy,nyc,b,ii+1,jj)
+        r12, _ = gpu_residual_and_diag(fine_v,wx,ex,sy,nyc,b,ii,jj+1)
+        r22, _ = gpu_residual_and_diag(fine_v,wx,ex,sy,nyc,b,ii+1,jj+1)
+        coarse[i,j] = 0.25 * (r11 + r21 + r12 + r22)
     end
     return
 end
 
 function gpu_prolong_kernel!(fine, coarse, nx, ny, fine_nx, fine_ny)
-    tid = (CUDA.blockIdx().x - 1) * CUDA.blockDim().x + CUDA.threadIdx().x
-    if tid <= nx * ny
-        i = mod(tid - 1, nx) + 1
-        j = div(tid - 1, nx) + 1
+    i = (CUDA.blockIdx().x - 1) * CUDA.blockDim().x + CUDA.threadIdx().x
+    j = (CUDA.blockIdx().y - 1) * CUDA.blockDim().y + CUDA.threadIdx().y
+    if i <= nx && j <= ny
         correction = coarse[i+5,j+3]
         fi, fj = 2i + 4, 2j + 2
         fine[fi,fj] += correction
@@ -1283,12 +1339,15 @@ function gpu_mg_vcycle!(levels, level, sweeps, omega)
         return
     end
     gpu_mg_smooth!(L,sweeps,omega)
-    gpu_mg_residual!(L;check_max=false)
     C = levels[level+1]
-    CUDA.@cuda threads=CUDA_THREADS blocks=cuda_blocks(C.nx,C.ny) gpu_restrict_kernel!(C.b,L.r,C.nx,C.ny)
-    fill!(C.v,0.0)
+    threads=cuda_tile_threads(C.nx+9,C.ny+5)
+    blocks=cuda_tile_blocks(C.nx+9,C.ny+5,threads)
+    CUDA.@cuda threads=threads blocks=blocks gpu_restrict_residual_zero_kernel!(
+        C.b,C.v,L.v,L.wx,L.ex,L.sy,L.nyc,L.b,C.nx,C.ny)
     gpu_mg_vcycle!(levels,level+1,sweeps,omega)
-    CUDA.@cuda threads=CUDA_THREADS blocks=cuda_blocks(C.nx,C.ny) gpu_prolong_kernel!(
+    threads=cuda_tile_threads(C.nx,C.ny)
+    blocks=cuda_tile_blocks(C.nx,C.ny,threads)
+    CUDA.@cuda threads=threads blocks=blocks gpu_prolong_kernel!(
         L.v,C.v,C.nx,C.ny,L.nx,L.ny)
     gpu_mg_smooth!(L,sweeps,omega)
     return
@@ -1317,7 +1376,10 @@ function gpu_mg_hierarchy(s, rhs)
         push!(levels,(;nx,ny,wx,ex,sy,nyc,pdphi,v,b,r,
             rnorm=CUDA.zeros(Float64,cld(nx,32)*cld(ny,8)),p=s.P,p_ref=s.GPU_P_STN))
     end
-    snapshots=[similar(first_level.v) for _ in 1:GPU_MG_BATCH_CYCLES]
+    # Only cycle 1 needs a saved state: if it converges, cycle 2 still runs in
+    # the captured graph and we restore this snapshot. Otherwise cycle 2's
+    # result is already in `fine.v` and needs no second full-grid copy.
+    snapshots=[similar(first_level.v)]
     residual_history=CUDA.zeros(Float64,GPU_MG_BATCH_CYCLES)
     host_residual_history=Vector{Float64}(undef,GPU_MG_BATCH_CYCLES)
     CUDA.pin(host_residual_history)
@@ -1358,7 +1420,7 @@ function gpu_mg_solve_cached!(s, rhs, cache::GPUMultigridCache,
                 gpu_mg_residual_launch!(fine)
                 CUDA.@cuda threads=CUDA_THREADS blocks=1 gpu_residual_finalize_kernel!(
                     cache.residual_history,fine.rnorm,length(fine.rnorm),slot)
-                copyto!(cache.snapshots[slot],fine.v)
+                slot == 1 && copyto!(cache.snapshots[1],fine.v)
             end
         end
         cache.executable = CUDA.instantiate(cache.graph)
@@ -1577,16 +1639,23 @@ mutable struct AsyncFieldWriter
     closed::Bool
 end
 
-function write_field_slot(path::String, slot::FieldWriteSlot)
+function write_field_slot(file, slot::FieldWriteSlot)
     step_name = @sprintf("%06d", slot.num)
-    HDF5.h5open(path, "r+") do file
-        steps = file["steps"]
-        haskey(steps, step_name) && HDF5.delete_object(steps, step_name)
+    steps = file["steps"]
+    try
+        # run_simulation creates a new file before starting the writer, so
+        # each step is unique. Avoid a redundant link lookup for every frame.
         step = HDF5.create_group(steps, step_name)
-        HDF5.write(step, "p", slot.p)
-        HDF5.write(step, "uc", slot.uc)
-        HDF5.write(step, "vc", slot.vc)
-        slot.has_time && (HDF5.attributes(step)["time"] = slot.time)
+        try
+            HDF5.write(step, "p", slot.p)
+            HDF5.write(step, "uc", slot.uc)
+            HDF5.write(step, "vc", slot.vc)
+            slot.has_time && (HDF5.attributes(step)["time"] = slot.time)
+        finally
+            close(step)
+        end
+    finally
+        close(steps)
     end
     return nothing
 end
@@ -1599,12 +1668,21 @@ function AsyncFieldWriter(path::AbstractString, ig::Int, jg::Int)
     foreach(slot -> put!(free, slot), slots)
     failure = Ref{Any}(nothing)
     task = Threads.@spawn begin
-        for slot in jobs
-            try
-                failure[] === nothing && write_field_slot(String(path), slot)
-            catch err
-                failure[] = (err, catch_backtrace())
-            finally
+        try
+            HDF5.h5open(String(path), "r+") do file
+                for slot in jobs
+                    try
+                        failure[] === nothing && write_field_slot(file, slot)
+                    catch err
+                        failure[] = (err, catch_backtrace())
+                    finally
+                        put!(free, slot)
+                    end
+                end
+            end
+        catch err
+            failure[] = (err, catch_backtrace())
+            for slot in jobs
                 put!(free, slot)
             end
         end
@@ -1690,14 +1768,10 @@ function write_puv(s, num, time=nothing; path="TEXTDATA/fields.h5", writer=nothi
             CUDA.zeros(Float64, 3 * ig * jg)
         end
         length(packed) == 3 * ig * jg || (packed = cache[:HDF5_PACKED_DEVICE] = CUDA.zeros(Float64, 3 * ig * jg))
-        host_packed = cached_pinned_vector!(cache, :HDF5_PACKED_PINNED, Float64, 3 * ig * jg)
         CUDA.@cuda threads=CUDA_THREADS blocks=cld(ig * jg, CUDA_THREADS) gpu_pack_fields_kernel!(
             packed, s.U, s.P, ig, jg)
+        host_packed = cached_pinned_vector!(cache, :HDF5_PACKED_PINNED, Float64, 3 * ig * jg)
         copy_device_to_pinned_host!(host_packed, packed)
-        if writer !== nothing
-            enqueue_field_write!(writer, host_packed, num, time, ig, jg)
-            return nothing
-        end
         p = field_buffer!(cache, :HDF5_P, Float64, (ig, jg))
         uc = field_buffer!(cache, :HDF5_UC, Float64, (ig, jg))
         vc = field_buffer!(cache, :HDF5_VC, Float64, (ig, jg))
@@ -1706,6 +1780,19 @@ function write_puv(s, num, time=nothing; path="TEXTDATA/fields.h5", writer=nothi
         copyto!(vec(uc), 1, host_packed, n + 1, n)
         copyto!(vec(vc), 1, host_packed, 2n + 1, n)
     else
+        if writer !== nothing
+            packed = field_buffer!(cache, :HDF5_PACKED_HOST, Float64, (3 * ig * jg,))
+            u, pressure = s.U, s.P
+            n = ig * jg
+            @inbounds for j in 1:jg, i in 1:ig
+                k = i + (j - 1) * ig
+                packed[k] = pressure[i + 5, j + 3]
+                packed[n + k] = (u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5
+                packed[2n + k] = (u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5
+            end
+            enqueue_field_write!(writer, packed, num, time, ig, jg)
+            return nothing
+        end
         p = field_buffer!(cache, :HDF5_P, Float64, (ig, jg))
         uc = field_buffer!(cache, :HDF5_UC, Float64, (ig, jg))
         vc = field_buffer!(cache, :HDF5_VC, Float64, (ig, jg))
@@ -1832,7 +1919,7 @@ end
 function gpu_ubc!(s,num; diagnostics=true, field_time=nothing, field_writer=nothing)
     ig,jg,dt,yl=s.IG,s.JG,s.DT,s.YL
     CUDA.@cuda threads=CUDA_THREADS blocks=cld(max(ig+7,jg),CUDA_THREADS) gpu_ubc_boundary_kernel!(s.U,s.P,ig,jg)
-    if num % s.NG == 0
+    if num % s.FIELD_NG == 0
         write_puv(s, num, field_time; writer=field_writer)
     end
     diagnostics || return nothing
@@ -1853,7 +1940,7 @@ function gpu_ubc!(s,num; diagnostics=true, field_time=nothing, field_writer=noth
     return div,cfl,usum,cl,cd
 end
 
-function ubc!(s, num; field_time=nothing)
+function ubc!(s, num; field_time=nothing, field_writer=nothing)
     is_gpu_state(s) && return gpu_ubc!(s,num; field_time)
     ig, jg, dt, yl = s.IG, s.JG, s.DT, s.YL
     u, p, beta, pdx, pdy, dx, dy = s.U, s.P, s.BETA, s.PDX, s.PDY, s.DX, s.DY
@@ -1897,8 +1984,8 @@ function ubc!(s, num; field_time=nothing)
     end
     usum = usum / Float64(ig) / yl
 
-    if num % s.NG == 0
-        write_puv(s, num, field_time)
+    if num % s.FIELD_NG == 0
+        write_puv(s, num, field_time; writer=field_writer)
     end
 
     p_sum = 0.0
@@ -1941,7 +2028,7 @@ function ubc_for_run!(s, num, diagnostics; field_time=nothing, field_writer=noth
         result = gpu_ubc!(s, num; diagnostics, field_time, field_writer)
         return result === nothing ? (0.0,0.0,0.0,0.0,0.0) : result
     end
-    return ubc!(s, num; field_time)
+    return ubc!(s, num; field_time, field_writer)
 end
 
 # ----------------------------------------------------------------------
@@ -1949,13 +2036,13 @@ end
 # ----------------------------------------------------------------------
 function output(s, num, time; write_field=true)
     is_gpu_state(s) && return output(host_state(s,(:IG,:JG,:LY,:P,:BETA,:X,:DX,:XX,:DXX,
-        :Y,:DY,:YY,:DYY,:NWING,:DT,:RE,:XL,:YL,:DEG,:U,:NG,:HOST_CACHE)),num,time;write_field)
+        :Y,:DY,:YY,:DYY,:NWING,:DT,:RE,:XL,:YL,:DEG,:U,:NG,:FIELD_NG,:HOST_CACHE)),num,time;write_field)
     ig, jg, ly = s.IG, s.JG, s.LY
     p, beta = s.P, s.BETA
     x, dx, xx, dxx = s.X, s.DX, s.XX, s.DXX
     y, dy, yy, dyy = s.Y, s.DY, s.YY, s.DYY
 
-    if write_field && num % s.NG == 0
+    if write_field && num % s.FIELD_NG == 0
         write_puv(s, num, time)
     end
 
@@ -1972,6 +2059,8 @@ function output(s, num, time; write_field=true)
 
     cl = 0.0
     cd = 0.0
+    line_buffer = Vector{UInt8}(undef, 128)
+    format_buffer = Vector{UInt8}(undef, 64)
     open("TEXTDATA/output.dat", "w") do f14
         println(f14, a71(cmtd1))
         println(f14, a71(cmtd2))
@@ -1986,14 +2075,24 @@ function output(s, num, time; write_field=true)
 
         println(f14, a71(cprm4))
         for i in 0:(ig + 1)
-            println(f14, @sprintf("%3d", i), fE(x[i + 4], 14, 6), fE(dx[i + 4], 14, 6),
-                fE(xx[i + 4], 14, 6), fE(dxx[i + 4], 14, 6))
+            position = append_fixed_int!(line_buffer, 1, i, 3)
+            position = format_fE!(line_buffer, position, x[i + 4], 14, 6, format_buffer)
+            position = format_fE!(line_buffer, position, dx[i + 4], 14, 6, format_buffer)
+            position = format_fE!(line_buffer, position, xx[i + 4], 14, 6, format_buffer)
+            position = format_fE!(line_buffer, position, dxx[i + 4], 14, 6, format_buffer)
+            line_buffer[position] = UInt8('\n')
+            write_bytes(f14, line_buffer, 1, position)
         end
 
         println(f14, a71(cprm5))
         for j in 0:(ly + 1)
-            println(f14, @sprintf("%3d", j), fE(y[j + 4], 14, 6), fE(dy[j + 4], 14, 6),
-                fE(yy[j + 4], 14, 6), fE(dyy[j + 4], 14, 6))
+            position = append_fixed_int!(line_buffer, 1, j, 3)
+            position = format_fE!(line_buffer, position, y[j + 4], 14, 6, format_buffer)
+            position = format_fE!(line_buffer, position, dy[j + 4], 14, 6, format_buffer)
+            position = format_fE!(line_buffer, position, yy[j + 4], 14, 6, format_buffer)
+            position = format_fE!(line_buffer, position, dyy[j + 4], 14, 6, format_buffer)
+            line_buffer[position] = UInt8('\n')
+            write_bytes(f14, line_buffer, 1, position)
         end
 
         println(f14, a71(cprm6))
@@ -2010,7 +2109,12 @@ function output(s, num, time; write_field=true)
                 end
             end
             if p_top != 0.0
-                println(f14, fE(x[i + 4], 14, 6), fE(dx[i + 4], 14, 6), fE(p_top, 14, 6), fE(p_btm, 14, 6))
+                position = format_fE!(line_buffer, 1, x[i + 4], 14, 6, format_buffer)
+                position = format_fE!(line_buffer, position, dx[i + 4], 14, 6, format_buffer)
+                position = format_fE!(line_buffer, position, p_top, 14, 6, format_buffer)
+                position = format_fE!(line_buffer, position, p_btm, 14, 6, format_buffer)
+                line_buffer[position] = UInt8('\n')
+                write_bytes(f14, line_buffer, 1, position)
             end
             p_sum = p_sum + dx[i + 4] * (p_btm - p_top)
         end
@@ -2030,7 +2134,12 @@ function output(s, num, time; write_field=true)
                 end
             end
             if p_top != 0.0
-                println(f14, fE(y[j + 4], 14, 6), fE(dy[j + 4], 14, 6), fE(p_top, 14, 6), fE(p_btm, 14, 6))
+                position = format_fE!(line_buffer, 1, y[j + 4], 14, 6, format_buffer)
+                position = format_fE!(line_buffer, position, dy[j + 4], 14, 6, format_buffer)
+                position = format_fE!(line_buffer, position, p_top, 14, 6, format_buffer)
+                position = format_fE!(line_buffer, position, p_btm, 14, 6, format_buffer)
+                line_buffer[position] = UInt8('\n')
+                write_bytes(f14, line_buffer, 1, position)
             end
             p_sum = p_sum + dy[j + 4] * (p_btm - p_top)
         end
@@ -2046,25 +2155,18 @@ end
 function seedout(s, num, time)
     is_gpu_state(s) && return seedout(host_state(s,(:IG,:JG,:XL,:YL,:DT,:RE,:U,:P,:CNX_OLD,:CNY_OLD)),num,time)
     format_buffer = Vector{UInt8}(undef, 64)
+    output_buffer = Vector{UInt8}(undef, 8 * 1024)
     open("seed_u.dat", "w") do f31
         @printf(f31, "%d %.16e\n", num, time)
         @printf(f31, "%d %d %.16e %.16e %.16e %.16e\n", s.IG, s.JG, s.XL, s.YL, s.DT, s.RE)
-        for v in s.U
-            write_seed_value(f31, v, format_buffer)
-        end
+        write_seed_values!(f31, s.U, output_buffer, format_buffer)
     end
     open("seed_p.dat", "w") do f32
-        for v in s.P
-            write_seed_value(f32, v, format_buffer)
-        end
+        write_seed_values!(f32, s.P, output_buffer, format_buffer)
     end
     open("seed_old.dat", "w") do f33
-        for v in s.CNX_OLD
-            write_seed_value(f33, v, format_buffer)
-        end
-        for v in s.CNY_OLD
-            write_seed_value(f33, v, format_buffer)
-        end
+        write_seed_values!(f33, s.CNX_OLD, output_buffer, format_buffer)
+        write_seed_values!(f33, s.CNY_OLD, output_buffer, format_buffer)
     end
 end
 
@@ -2108,6 +2210,7 @@ end
 function run_simulation(setting_file::AbstractString="setting.dat")
     p = read_setting(setting_file)
     p.NG >= 1 || throw(ArgumentError("setting.dat must specify NG >= 1"))
+    p.FIELD_NG >= 1 || throw(ArgumentError("setting.dat field-output interval must be >= 1"))
     s = allocate_sim(p)
     dt, nc, ng = s.DT, s.NC, s.NG
 
@@ -2120,7 +2223,7 @@ function run_simulation(setting_file::AbstractString="setting.dat")
 
     mkpath("TEXTDATA")
     initialize_field_file(s)
-    field_writer = is_gpu_state(s) ? AsyncFieldWriter("TEXTDATA/fields.h5", s.IG, s.JG) : nothing
+    field_writer = AsyncFieldWriter("TEXTDATA/fields.h5", s.IG, s.JG)
     try
         div, cfl, usum, cl, cd = ubc_for_run!(s, num, false;
             field_time=time, field_writer)

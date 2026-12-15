@@ -214,3 +214,81 @@
 - `JULIA_NUM_THREADS=16 julia --project=. test/runtests.jl` は98/98件成功しました。可視化の線形場スモーク確認とGPUソースのJulia構文解析も成功しました。
 - 16スレッドGPUベンチマークは [`GPU4_16T-20261211-vort-omit`](project/03_original_benchmark/results/GPU4_16T-20261211-vort-omit/benchmark.txt) に保存しました。`write_puv` は12.304 ms、全体 `main()` は864.407 msで、直前の同条件GPU計測（12.311 ms、878.984 ms）に対してそれぞれ約0.1%短縮、約1.7%短縮です。差は小さく、性能向上は計測誤差の範囲として扱います。指定の `results/baseline/benchmark.txt` との比較は [`comparison.txt`](project/03_original_benchmark/results/GPU4_16T-20261211-vort-omit/comparison.txt) に記録されています（保存済み基準は1スレッドCPU/旧FortranコードなのでGPU候補との直接的な性能比較には注意が必要です）。
 - 384×144格子、ステップ0および5刻みで200まで保存する条件では41ステップ分の渦度を省くため、HDF5の非圧縮データ部分は理論上18,137,088 byte（約17.30 MiB）減ります。ベンチマークは出力先を一時ディレクトリとして終了時に削除するため、前後の実ファイル容量差は別途測定していません。新旧渦度プロットの数値・画像比較も未実施です。
+
+## 2026-12-12: 2-cycle CUDA Graphのスナップショット削減
+
+- 2 V-cycleをまとめて実行するCUDA Graphでは，これまで各サイクル後の最細格子解を両方フルサイズ配列へコピーしていました。1サイクル目の解だけを保存し，1サイクル目で収束したときに限りGraph完了後に復元するよう変更しました。2サイクル目まで必要な場合は最終解が `fine.v` に残るため，2つ目の保存コピーは不要です。
+- これによりGraphバッチあたりの全格子GPUコピー1回と，常駐スナップショット配列1個を削減します。各V-cycle後の残差判定，採用解，SOR更新式は変えません。計算ループ内の新規ホスト割当ては追加しません。
+- ベンチマーク起動時に空の任意設定行があっても読めるよう，ローカル変更で追加されていた `FIELD_NG` は行12が空なら `NG` を既定値として使うようにしました。値がある場合は従来どおり明示値を読みます。これはベンチマークのコピー設定が行12を空にしていたため必要になった互換修正です。
+- `JULIA_NUM_THREADS=16 julia --project=. test/runtests.jl` は98/98件成功しました。5秒GPUベンチマークでは `main()` 中央値は直前の同一作業ツリー対照 `886.826 ms` から `840.471 ms` へ約5.2%短縮しました。`fs2!` NUM=200は `5.801 ms` から `5.773 ms` へ約0.5%短縮し，反復数はステップ1/2/100/200で `108/127/19/20` と一致しました。単回逐次実行時間は対照 `1.293 s`，変更後 `10.199 s` と大きくばらついており，GPU・OS負荷の影響が強いため性能判定には使いません。
+- 対照レポートは [`GPU4_16T-20261212-preopt-current2`](project/03_original_benchmark/results/GPU4_16T-20261212-preopt-current2/benchmark.txt)，変更後は [`GPU4_16T-20261212-snapshot1`](project/03_original_benchmark/results/GPU4_16T-20261212-snapshot1/benchmark.txt) です。ベンチマーク本体は計測完了後，履歴ファイル移動時に既存の同名自動レポートと衝突して終了コード1になりましたが，指定名の `benchmark.txt` と `comparison.txt` は生成済みです。自動レポートは [`benchmark-20261212-030702.txt`](project/03_original_benchmark/results/benchmark-20261212-030702.txt) にあります。
+
+## 2026-12-12: `output.dat` 表の文字列割当て削減
+
+- GPU版の `output` で，格子表と翼面圧力表を各数値の `fE` / `@sprintf` 文字列生成と連結から，再利用する行バイトバッファへの直接整形に切り替えました。既存 `format_fE!` の指数表記・幅規則を利用し，数値書式，列順，改行は維持します。
+- 変更前後で同じ格子状態から生成した `output.dat` はサイズ `32,858` byteで完全一致しました。16スレッドの回帰テストは98/98件成功しました。
+- 5秒GPUベンチマークの `Summary output: output.dat` は中央値 `2.209 ms`・`1.89 MiB`・35,955確保から `1.628 ms`・`35.09 KiB`・173確保へ変化し，時間約26.3%，割当てbyte約98.2%，確保回数約99.5%減りました。全体 `main()` は直前計測の `840.471 ms` から `839.943 ms` と実質同等で，メイン計算が支配的なため全体速度の改善は確認できません。計測割当て量は `25.94 MiB`・500,240回から `24.08 MiB`・464,452回へ減少しました。
+- 変更後レポートは [`GPU4_16T-20261212-outputbuf`](project/03_original_benchmark/results/GPU4_16T-20261212-outputbuf/benchmark.txt)，同レポートには指定ベースラインとの比較も含みます。直前の比較計測は [`GPU4_16T-20261212-snapshot1`](project/03_original_benchmark/results/GPU4_16T-20261212-snapshot1/benchmark.txt) です。
+
+## 2026-12-12: 再開ファイルのチャンク書き込み
+
+- `seedout` は値ごとに `unsafe_write` を呼んでいました。8 KiBの一時バイトバッファに複数の `%.16e` 値と改行を整形し，満杯近くでまとめて書くようにしました。フォーマット幅・指数・値順を変えず，4 KiB余白で値がチャンク境界をまたがないようにしています。
+- 実シミュレーションの最終状態から作成した `seed_u.dat`（2,611,301 byte），`seed_p.dat`（1,389,581 byte），`seed_old.dat`（2,611,039 byte）は，変更前後ですべてバイト単位に一致しました。16スレッド回帰テストは98/98件成功しました。
+- 5秒ベンチマークの `seedout` 中央値は `14.774 ms` から `11.754 ms` へ約20.4%短縮しました。計測割当ては `10.89 KiB`・89回から `18.96 KiB`・92回へ増えます（8 KiBの作業バッファを追加）。64 KiB案は `11.552 ms` でしたが `74.96 KiB` を割り当てたため，速度差約1.7%に対して小さい8 KiB案を採用しました（[64 KiB計測](project/03_original_benchmark/results/GPU4_16T-20261212-seedbuf/benchmark.txt)）.
+- `main()` 中央値は対照 `839.943 ms` に対して `859.538 ms`，単回逐次実行は `1.267 s` に対して `1.323 s` で，この全体比較では改善を確認できません。seedoutは全体の約1%なので，効果は再開ファイル出力に限られます。変更後のベースライン比較を含むレポートは [`GPU4_16T-20261212-seedbuf8k`](project/03_original_benchmark/results/GPU4_16T-20261212-seedbuf8k/benchmark.txt) です。
+
+### 採用しなかったフィールド出力候補
+
+- GPU→CPU転送先をページ固定writerスロットへ直接分割転送する案は，3回の転送と同期が一括転送より有利にならず，`main()` が約 `842.953 ms` でした（直前計測 `839.943 ms`）。既存の一括転送＋CPUスロットコピーを維持します。
+- フィールドパックカーネルの1次元添字復元を2次元配置へ置き換える案は，`write_puv` 中央値が `11.827 ms` から `11.769 ms` とほぼ同じで，`main()` は `886.811 ms` でした。ノイズを超える改善がなく，1次元版へ戻しました。
+- これらの試行でも回帰テストとSOR反復数 `108/127/19/20` は維持されました。試行レポートは [`directslot`](project/03_original_benchmark/results/GPU4_16T-20261212-directslot/benchmark.txt) と [`pack2d`](project/03_original_benchmark/results/GPU4_16T-20261212-pack2d/benchmark.txt) です。
+
+## 2026-12-12: MG restrictionと粗格子初期化の融合
+
+- `gpu_mg_vcycle!` は粗格子右辺へのrestriction後，別の `fill!` で粗格子解配列（ゴーストを含む）をゼロ化していました。2次元カーネルにまとめ，粗格子右辺と解配列をそれぞれ一度の起動で更新します。解配列全域のゼロ化範囲とrestrictionの4点平均式は維持し，整数の除算・剰余による1次元添字復元もなくしました。SOR演算と残差判定・収束サイクル数には変更ありません。
+- `JULIA_NUM_THREADS=16 julia --project=. test/runtests.jl` は98/98件成功しました。5秒GPUベンチマークのNUM=200 `fs2!` 中央値は対照 `5.732 ms` から変更後 `5.565 ms`，再計測 `5.631 ms` となり，2回の変更後計測平均では約2.3%短縮です。ステージ計測の割当ては `216.66 KiB`・3,388回から `211.91 KiB`・3,244回へ約2.2%・4.3%減少しました（BenchmarkToolsのdeepcopy後Graph再構築分を含みます）。
+- `main()` 中央値は対照 `859.538 ms` に対して変更後 `831.905 ms` と `836.368 ms`（変更後2回平均 `834.137 ms`，約3.0%短縮）でした。単回逐次実行値は対照 `1.323 s`，変更後 `1.313 s` / `1.296 s` です。ステップ1/2/100/200のSOR回数は `108/127/19/20` で一致しました。
+- 指定ベースライン比較を含む変更後レポートは [`GPU4_16T-20261212-mgfuseclear`](project/03_original_benchmark/results/GPU4_16T-20261212-mgfuseclear/benchmark.txt) と[再計測](project/03_original_benchmark/results/GPU4_16T-20261212-mgfuseclear-repeat/benchmark.txt)です。対照は[直前の16スレッド計測](project/03_original_benchmark/results/GPU4_16T-20261212-seedbuf8k/benchmark.txt)です。
+
+## 2026-12-12: MG prolongationの2次元スレッド配置
+
+- `gpu_prolong_kernel!` の1次元スレッド番号からの `mod` / `div` による粗格子座標復元をやめ，SOR・restrictionと同じく第1配列次元をCUDA x方向に割り当てる2次元配置へ変更しました。各粗格子点が担当する細格子の4点更新と境界ghost書込みは同じ式・同じ所有セルのままです。
+- 16スレッド回帰テストは98/98件成功し，フル計算のSOR回数はステップ1/2/100/200で `108/127/19/20` と対照一致しました。
+- NUM=200 `fs2!` 中央値は直前のrestriction融合版 `5.565` / `5.631 ms` に対して `5.471` / `5.458 ms` で，それぞれ約1.7% / 3.1%短縮（2回平均で約2.4%短縮）しました。ステージ割当てbyteは `211.91 KiB` から `212.16 KiB` とほぼ同じです。`main()` 中央値は対照2回平均 `834.137 ms` に対し候補2回平均 `836.522 ms` で，全体の改善は確認できませんでした。
+- 指定ベースライン比較を含むGPU計測レポートは [`prolong2d`](project/03_original_benchmark/results/GPU4_16T-20261212-prolong2d/benchmark.txt) と[再計測](project/03_original_benchmark/results/GPU4_16T-20261212-prolong2d-repeat/benchmark.txt)です。対照は[`mgfuseclear`](project/03_original_benchmark/results/GPU4_16T-20261212-mgfuseclear/benchmark.txt) と[再計測](project/03_original_benchmark/results/GPU4_16T-20261212-mgfuseclear-repeat/benchmark.txt)です。
+
+## 2026-12-12: 中間格子の残差計算とrestrictionを融合
+
+- 各非最粗レベルでは，平滑化後に残差カーネルで全セルの `L.r` を書き，直後のrestrictionカーネルがそれを読み直していました。`L.r` はそのレベルではrestriction以外に使わないため，restrictionカーネル内で必要な4セル分の残差を同じ式でその場計算し，粗格子右辺へ直接平均するよう変更しました。
+- 中間残差配列のグローバルメモリ書込み・再読込みと残差カーネル起動を除きます。粗格子解配列のゼロ化も同じ融合カーネルで引き続き実行します。最細格子の収束判定用残差カーネルは変更していません。
+- 16スレッド回帰テストは98/98件成功し，フル計算のSOR回数 `108/127/19/20` は一致しました。NUM=200 `fs2!` 中央値は2次元prolong版 `5.471` / `5.458 ms` に対して `5.307` / `5.332 ms`（変更後平均 `5.320 ms`，約2.7%短縮）でした。計測割当ては `212.16 KiB`・3,244回から `197.21 KiB`・3,044回へ約7.1%・6.2%減少しました。
+- `main()` 中央値は2次元prolong版2回平均 `836.522 ms` に対し，変更後は `803.525` / `814.803 ms`（平均 `809.164 ms`，約3.3%短縮）でした。指定ベースラインとの比較を含むレポートは [`resrestrict`](project/03_original_benchmark/results/GPU4_16T-20261212-resrestrict/benchmark.txt) と[再計測](project/03_original_benchmark/results/GPU4_16T-20261212-resrestrict-repeat/benchmark.txt)です。対照は[`prolong2d`](project/03_original_benchmark/results/GPU4_16T-20261212-prolong2d/benchmark.txt) と[再計測](project/03_original_benchmark/results/GPU4_16T-20261212-prolong2d-repeat/benchmark.txt)です。
+
+## 2026-12-14: V100上の現状計測とMGタイル幅の評価
+
+- README記載のGPU手順（Julia 1.13.0，Tesla V100-SXM2-16GB，16 CPUスレッド，`BENCHMARK_SECONDS=5`，IG=384，JG=144，NC=200，NG=5）で現状コードを測定しました。レポートは [`cuda-v100-baseline-20261214`](project/03_original_benchmark/results/cuda-v100-baseline-20261214/benchmark.txt) です。`main()`中央値は `820.083 ms`，NUM=200 `fs2!` 中央値は `5.444 ms`，完全実行中の圧力計算は `0.834863 s`（全体の66.8%）でした。SOR反復数はステップ1/2/100/200で `108/127/19/20` です。
+- GPU圧力ソルバーの `cuda_tile_threads` についてY幅を8から4（X幅32は維持）へ変更し，平滑化・Restriction・Prolongationで使う2次元タイルを評価しました。CUDA Graphのバッチ数，残差判定，数値式，SOR回数は変更していません。
+- 同じV100条件での2回の候補計測は [`tile32x4`](project/03_original_benchmark/results/cuda-v100-tile32x4-20261214/benchmark.txt) と[再計測](project/03_original_benchmark/results/cuda-v100-tile32x4-repeat-20261214/benchmark.txt)です。NUM=200 `fs2!` は `5.265` / `5.314 ms`（平均 `5.289 ms`），`main()` は `813.246` / `803.101 ms`（平均 `808.174 ms`）でした。現行タイルの一回計測 `5.444 ms` / `820.083 ms` より候補平均は小さいものの，過去の同条件計測でもNUM=200 `fs2!` は約 `5.32 ms`，`main()` は約 `803–836 ms` であり，候補の差を安定した改善とは確認できませんでした。反復数 `108/127/19/20` は一致しました。
+- 判定は**不採用**です。`cuda_tile_threads` を元の `(32,8)` 設定へ戻しました。変更前後のU/V/P最大差やGPUメモリの実行中ピークは測定していません。計算式・精度型・反復条件に触れない起動形状だけの試行で，ベンチマーク時の `main()` 割当ては約25 MiBでした。計測後のアイドル状態は `nvidia-smi` で0 MiB使用，GPU使用率0%でしたが，この値は実行時ピークを示しません。
+- CUDA Graphを4-cycle化する案は，バッチ内で早期収束しても残りcycleを実行するため，収束後の不要計算を避ける要件に反し，今回は試していません。既存の2-cycleと各cycle判定を維持します。
+
+## 2026-12-14: V100圧力ソルバーのGraphトレースと追加タイル評価
+
+- 初回圧力解法（108 cycle）をNsight Systemsで単独プロファイルしました。CUDA GraphのNode単位GPUカーネル集計はNsight側に記録されず，CUDA API集計ではGraph launchが54回，stream同期が55回でした。初回プロファイルではCUDAイベント追跡が同期時間に影響するため無効化して再取得しました。プロファイル出力は作業用 `/tmp/airfoil-fs2-nodeprofile.nsys-rep` です。GPUカーネル個別の時間内訳は得られていません。
+- 同じ16スレッド・5秒ベンチマークでSOR等の2次元タイルを `(32,8)` から `(64,4)` へ変更しました。NUM=200 `fs2!` 中央値は `5.349 ms`，`main()` 中央値は `817.615 ms`，逐次実行の圧力計算は `0.865289 s`（68.7%）でした。基準計測 `5.444 ms`，`820.083 ms`，`0.834863 s` と比べて全体の改善は確認できず，逐次圧力時間は増えました。SOR回数 `108/127/19/20` は維持されました。
+- 判定は**不採用**で，`cuda_tile_threads` は `(32,8)` に戻しました。レポートは [`cuda-v100-tile64x4`](project/03_original_benchmark/results/cuda-v100-tile64x4-20261214/benchmark.txt) です。CUDA Graphの同期回数削減は収束判定と解復元の状態設計に直結するため，4-cycle化だけの変更は行いません。
+
+## 2026-12-14: GPU `fs2!` の定常ヒープ割当て削減
+
+- Julia 1.13.0，V100，16 CPUスレッドで，ルートプロジェクトから GPU 実装を読み込み，`s.U isa CUDA.CuArray` を確認して計測しました。ウォームアップ後の `fs2!` を `Profile.Allocs.@profile sample_rate=1.0` で採取すると，変更前は関数内で `528 bytes` が割り当てられていました。内訳は，`gpu_mg_solve!` から未使用の状態全体を渡して作られる `NamedTuple` が `496 bytes`，サイクル数と残差の戻り値タプルが `32 bytes` でした。
+- キャッシュ済みマルチグリッド解法から未使用の状態引数を除き，最終残差を `GPUMultigridCache` に保存して，`fs2!` の内部経路ではサイクル数だけを返すようにしました。GPU `mg_solve!` の戻り値 `(cycles, residual)` は維持しています。変更後は，ウォームアップ済み関数スコープの `@allocated fs2!(s)` が `0 bytes`，同じ `Profile.Allocs` 計測で実装コードに帰属する割当ても `0 bytes` でした。
+- GPU 状態の `deepcopy` では Graph の参照を無効化し，次回呼び出しで再構築する既存方針に合わせて，コピー時の Graph キャッシュ型と無効状態の判定を修正しました。200ステップの計算後に既存 Graph と再構築 Graph の双方で同じ次ステップを実行し，サイクル数と `U` / `P` / `PHI` が完全一致しました。フル計算のSOR回数はステップ1/2/100/200で `108/127/19/20`，`U` / `P` / `PHI` はすべて有限値でした。
+- 標準回帰テストは `98/98` 件成功しました。README記載の16スレッド・5秒ベンチマークでは，変更後の NUM=200 `fs2!` 中央値が `5.430 ms`，`main()` 中央値が `826.893 ms`，逐次圧力計算が `0.835307 s` でした（[計測レポート](project/03_original_benchmark/results/cuda-v100-zeroalloc-20261214/benchmark.txt)）。同条件の先行計測 `5.444 ms` / `820.083 ms` / `0.834863 s` に対し，差は計測変動の範囲で，安定した速度向上は確認できませんでした。
+
+## 2026-12-14: 奇数cycle復元コピーの割当て削減
+
+- 奇数cycleで収束したときに保存解を復元するdevice-to-deviceコピーでは，`Base.unsafe_copyto!` がコピー元・コピー先のデバイス照会用に合計 `32 bytes`（2 allocations）を割り当てていました。内部マルチグリッド配列が同じCUDA contextにあることを確認し，CUDA Driverの非同期DtoDコピーを使用するよう変更しました。空配列はコピーを行わず，異なるcontext間のコピーは明示的にエラーにします。
+- V100上でstep 2（127 cycle）を実際に解く経路を測定し，`fs2!` の割当ては `0 bytes` でした。コピー単独の50サンプル中央値は従来経路 `5.972 μs`・`32 bytes`・2 allocations，変更後 `5.422 μs`・`0 bytes`・0 allocationsでした。これはコピー単独の値であり，全体の速度向上を示すものではありません。
+- 提供された12/12版と同じ入力で200ステップ実行し，SOR回数は両方とも `108/127/19/20`，最終 `U` / `P` / `PHI` のSHA-256も完全一致しました。`U=0517d22cda8583de1a858914a61e88711d0454b54b6ca1a13837003d555358ca`，`P=c93d0492e7b7757e54e982b862ae5e2f264bace58da110267dece4b442b8dfe7`，`PHI=e33ab40d20738ef33bec06cff3a229f87c9bbdced9bee0c03e2bbf114bf008f6` です。空配列コピーも確認しました。
+- 同一の局所 `BenchmarkTools` 条件（NUM=200の `fs2!`，40 samples，毎sample前に入力状態をdeepcopy）では，現行版 `6.246 ms`，12/12版 `6.040 ms` でした。この一組では現行版が約 `3.4%` 遅く，このコピー変更だけで現行版が最速になったとは判断できません。測定レポートに保存した5秒ベンチマークとは手順が異なり，`main()` は今回再測定していません。
+- 圧力基準値の計算を残差カーネルへ融合して補正Graphのkernelを減らす候補も試しましたが，SOR回数が一致する一方，200ステップ後の配列ハッシュが12/12版と異なったため採用せず，変更を戻しました。

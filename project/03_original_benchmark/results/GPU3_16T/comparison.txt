@@ -1,4 +1,4 @@
-Airfoil simulation benchmark comparison
+ Airfoil simulation benchmark comparison
 Date: 2026-12-04T17:51:09.065
 Run name: GPU3_16T
 Candidate source: /home/yuya_higuchi/dev/Airfoil_simulation/src/AirfoilSimulation_GPU.jl

@@ -21,7 +21,6 @@ std_oa(::Type{T}, dims...) where {T} = zeros(T, dims...)
 # Fortran Ew.d edit descriptor
 const EFMT = Dict(d => Printf.Format("%." * string(d - 1) * "e") for d in 1:12)
 const SEED_EFMT = Printf.Format("%.16e")
-const FIELD_OUTPUT_INTERVAL = 5
 function fE(x::Real, w::Int, d::Int)
     xf = Float64(x)
     if !isfinite(xf)
@@ -947,15 +946,10 @@ function write_puv(s, num, time=nothing; path="TEXTDATA/fields.h5")
     p = field_buffer!(cache, :HDF5_P, Float64, (ig, jg))
     uc = field_buffer!(cache, :HDF5_UC, Float64, (ig, jg))
     vc = field_buffer!(cache, :HDF5_VC, Float64, (ig, jg))
-    vort = field_buffer!(cache, :HDF5_VORT, Float64, (ig, jg))
-    u, pressure, dx, dy = s.U, s.P, s.DX, s.DY
+    u, pressure = s.U, s.P
     @inbounds for j in 1:jg, i in 1:ig
         uc[i, j] = (u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5
         vc[i, j] = (u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5
-        vort[i, j] = -((u[i + 1, j + 1, 1] + u[i, j + 1, 1]) * 0.5 -
-            (u[i + 1, j, 1] + u[i, j, 1]) * 0.5) / dy[j + 4] +
-            ((u[i + 1, j + 1, 2] + u[i + 1, j, 2]) * 0.5 -
-            (u[i, j + 1, 2] + u[i, j, 2]) * 0.5) / dx[i + 4]
         p[i, j] = pressure[i + 5, j + 3]
     end
     step_name = @sprintf("%06d", num)
@@ -966,7 +960,6 @@ function write_puv(s, num, time=nothing; path="TEXTDATA/fields.h5")
         HDF5.write(step, "p", p)
         HDF5.write(step, "uc", uc)
         HDF5.write(step, "vc", vc)
-        HDF5.write(step, "vort", vort)
         time === nothing || (HDF5.attributes(step)["time"] = Float64(time))
     end
     return nothing
@@ -1018,7 +1011,7 @@ function ubc!(s, num; field_time=nothing)
     end
     usum = usum / Float64(ig) / yl
 
-    if num % FIELD_OUTPUT_INTERVAL == 0
+    if num % s.NG == 0
         write_puv(s, num, field_time)
     end
 
@@ -1066,7 +1059,7 @@ function output(s, num, time; write_field=true)
     x, dx, xx, dxx = s.X, s.DX, s.XX, s.DXX
     y, dy, yy, dyy = s.Y, s.DY, s.YY, s.DYY
 
-    if write_field && num % FIELD_OUTPUT_INTERVAL == 0
+    if write_field && num % s.NG == 0
         write_puv(s, num, time)
     end
 
@@ -1217,6 +1210,7 @@ end
 # ----------------------------------------------------------------------
 function run_simulation(setting_file::AbstractString="setting.dat")
     p = read_setting(setting_file)
+    p.NG >= 1 || throw(ArgumentError("setting.dat must specify NG >= 1"))
     s = allocate_sim(p)
     dt, nc, ng = s.DT, s.NC, s.NG
 

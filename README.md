@@ -76,7 +76,7 @@ AirfoilSimulation.run_simulation("setting.dat")
 実行するとカレントディレクトリに以下のファイルが生成されます．
 - `TEXTDATA/time-series.dat`: 各ステップの計算状況（発散値 DIV, CFL数, 平均流速, 揚力係数 $C_L$, 抗力係数 $C_D$, ポアソン反復回数 NCOUNT）
 - `TEXTDATA/output.dat`: 格子情報および翼表面圧力分布サマリー
-- `TEXTDATA/fields.h5`: `/grid` に格子座標・翼境界指標を1回保存し，`/steps/000000` などへ圧力，セル中心速度，渦度を `Float64` で保存
+- `TEXTDATA/fields.h5`: `/grid` に格子座標・翼境界指標を1回保存し，`/steps/000000` などへ圧力とセル中心速度を `Float64` で保存
 - `seed_u.dat`, `seed_p.dat`, `seed_old.dat`: 計算再開（リスタート）用倍精度データ
 
 ### フィールド可視化
@@ -98,7 +98,7 @@ plot_time_series("TEXTDATA/time-series.dat"; y=:cl, output_path="cl.png")
 '
 ```
 
-使用可能な保存量は `:p`, `:uc`, `:vc`, `:vort`, `:beta_x`, `:beta_y`，派生量は速度の大きさ `:speed` と圧力係数 `:Cp` です．`plot_fields` は指定した複数物理量を一括でPNG出力します．
+使用可能な保存量は `:p`, `:uc`, `:vc`, `:beta_x`, `:beta_y`，派生量は速度の大きさ `:speed`，圧力係数 `:Cp`，セル中心速度から計算する渦度 `:vort` です．渦度はセル中心値に対する座標差分で再計算するため，従来の面速度から直接計算した値とは離散化が異なります．`plot_fields` は指定した複数物理量を一括でPNG出力します．
 
 ---
 
@@ -147,3 +147,37 @@ JULIA_NUM_THREADS=16 BENCHMARK_SECONDS=5 \
 現在の `runtests.jl` は設定読み込み、配列、メッシュ、有限値、および `fs2!` のマルチグリッドサイクル数が正であることを確認します。圧力・速度場の誤差比較は含まず、ベンチマークは保存済みSORレポートと全体時間・圧力解法時間を比較します。
 
 長時間のテスト・完全シミュレーション・ベンチマークは自動では実行しません。コード変更後に人手で上記評価を行い、そのログを共有すれば、数値差と性能差を確認して次の修正に進めます。
+
+---
+
+## 可視化（圧力コンター・流れ場ベクトル・秒数刻み出力）
+
+`src/Visualization.jl` では、ユニバーサルデザイン配慮のカラーマップ（`:cividis`、境目線なし・凡例かぶりなし）で圧力コンターと速度ベクトル（デフォルト横15×縦6程度）を描画できます。また、秒数刻み（例：`dt=0.1` 秒）で種類ごとのフォルダへ一括出力できます。
+
+```bash
+julia --project=. -e '
+include("src/Visualization.jl")
+using .Visualization
+
+# 0.1秒刻みで「圧力コンター + 速度ベクトル」を plots/velocity_p/ に出力
+plot_velocity_by_time("TEXTDATA/fields.h5"; dt=0.1)
+
+# 0.1秒刻みで「渦度コンター + 速度ベクトル」を plots/velocity_vort/ に出力
+plot_vorticity_velocity_by_time("TEXTDATA/fields.h5"; dt=0.1)
+
+# 0.1秒刻みで「流線」を plots/streamlines/ に出力
+plot_streamlines_by_time("TEXTDATA/fields.h5"; dt=0.1)
+
+# 0.1秒刻みで圧力コンターのみを plots/p/ に出力
+plot_steps_by_time("TEXTDATA/fields.h5", :p; dt=0.1)
+
+# 出力範囲やベクトル数、矢印倍率、保存先フォルダを指定する例
+plot_velocity_by_time("TEXTDATA/fields.h5";
+    dt=0.1, t_start=0.0, t_end=1.0, nx=25, ny=12, arrow_scale=nothing, output_dir="plots/custom_velocity")
+'
+```
+
+デフォルトの出力先フォルダは以下の通りです。
+- `plot_velocity_by_time`: `plots/velocity_p/`（`background` に応じて `plots/velocity_<background>/`）
+- `plot_steps_by_time` / `plot_steps`: `plots/<field>/`（例: `plots/p/`）
+- `plot_fields`: `plots/step_<step>/`

@@ -6,6 +6,8 @@ using Test
 using Printf
 using HDF5
 using AirfoilSimulation
+include(joinpath(@__DIR__, "..", "src", "Visualization.jl"))
+using .Visualization
 
 const TEST_SETTING = "test_setting.dat"
 const TEST_WING = "test_wing.dat"
@@ -152,11 +154,12 @@ mktempdir() do test_dir
                     @test eltype(read(grid["yy"])) == Float64
                     @test read(grid["xx"]) == S.XX[5:(S.IG + 4)]
                     @test read(grid["yy"]) == S.YY[5:(S.JG + 4)]
-                    for field in ("p", "uc", "vc", "vort")
+                    for field in ("p", "uc", "vc")
                         values = read(step[field])
                         @test eltype(values) == Float64
                         @test size(values) == (S.IG, S.JG)
                     end
+                    @test !haskey(step, "vort")
                     step_time = read(attributes(step)["time"])
                     @test typeof(step_time) == Float64
                     @test step_time == 0.125
@@ -165,11 +168,12 @@ mktempdir() do test_dir
                         (S.U[2, 2, 1] + S.U[1, 2, 1]) * 0.5
                     @test read(step["vc"])[1, 1] ==
                         (S.U[2, 2, 2] + S.U[2, 1, 2]) * 0.5
-                    expected_vort = -((S.U[2, 2, 1] + S.U[1, 2, 1]) * 0.5 -
-                        (S.U[2, 1, 1] + S.U[1, 1, 1]) * 0.5) / S.DY[5] +
-                        ((S.U[2, 2, 2] + S.U[2, 1, 2]) * 0.5 -
-                        (S.U[1, 2, 2] + S.U[1, 1, 2]) * 0.5) / S.DX[5]
-                    @test read(step["vort"])[1, 1] == expected_vort
+                    vort = Visualization.read_field("TEXTDATA/fields.h5", 10, :vort)
+                    @test size(vort) == (S.IG, S.JG)
+                    expected_vort = Visualization.derive_field((
+                        uc=read(step["uc"]), vc=read(step["vc"]),
+                        xx=read(grid["xx"]), yy=read(grid["yy"])), :vort)
+                    @test vort == expected_vort
                 end
             end
 

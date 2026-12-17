@@ -1376,9 +1376,6 @@ function gpu_mg_hierarchy(s, rhs)
         push!(levels,(;nx,ny,wx,ex,sy,nyc,pdphi,v,b,r,
             rnorm=CUDA.zeros(Float64,cld(nx,32)*cld(ny,8)),p=s.P,p_ref=s.GPU_P_STN))
     end
-    # Only cycle 1 needs a saved state: if it converges, cycle 2 still runs in
-    # the captured graph and we restore this snapshot. Otherwise cycle 2's
-    # result is already in `fine.v` and needs no second full-grid copy.
     snapshots=[similar(first_level.v)]
     residual_history=CUDA.zeros(Float64,GPU_MG_BATCH_CYCLES)
     host_residual_history=Vector{Float64}(undef,GPU_MG_BATCH_CYCLES)

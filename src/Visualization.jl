@@ -304,7 +304,8 @@ function plot_velocity(path::AbstractString, step::Integer;
                        background::Symbol=:p,
                        nx::Integer=25, ny::Integer=12,
                        arrow_scale::Union{Nothing,Real}=nothing,
-                       vector_color=:black, vector_linewidth::Real=0.8,
+                       vector_color=:black, vector_linewidth::Real=0.5,
+                       vector_alpha::Real=0.65,
                        reference_pressure::Real=0.0, density::Real=1.0,
                        freestream_velocity::Real=1.0,
                        kwargs...)
@@ -329,8 +330,9 @@ function plot_velocity(path::AbstractString, step::Integer;
     end
     Plots.quiver!(plot, vec(xcoords), vec(ycoords);
         quiver=(u_sub .* scale, v_sub .* scale),
-        arrow=Plots.arrow(:closed, :head, 0.04, 0.04),
-        color=vector_color, linewidth=vector_linewidth, label=false)
+        arrow=Plots.arrow(:open, :head, 0.015, 0.015),
+        color=vector_color, linewidth=vector_linewidth,
+        linealpha=vector_alpha, label=false)
     output_path === nothing || Plots.savefig(plot, output_path)
     return plot
 end

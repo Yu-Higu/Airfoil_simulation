@@ -1,12 +1,20 @@
-# Airfoil simulation ベンチマーク
+# Airfoil Simulation ベンチマーク
 
-このディレクトリでは、シミュレーションコードの各処理時間と全体の実行時間を計測し、保存済みの基準データおよび過去の計測結果と比較します。
+このディレクトリでは、シミュレーションコードの処理時間、メモリ使用量、完全実行時間、SOR反復回数を計測します。候補実装を保存済み基準および過去の計測結果と比較し、再現可能なレポートとして残せます。
 
-- 既定の比較対象（候補コード）: [`src/3ME_experiment_improved.jl`](./src/3ME_experiment_improved.jl)
-- 既定の基準コード: `../01_Porting_code_from_fortran/3ME_experiment_improved.jl`
-- 基準レポートの保存先: `results/baseline/benchmark.txt`
+## 概要
 
-候補コードは絶対パスで指定できるため、ベンチマーク用ディレクトリの外にあるコードも計測できます。計測時の依存パッケージはこのディレクトリの Julia プロジェクトを使用します。
+- 計測対象: 設定読み込み、配列確保、メッシュ生成、時間積分、圧力ソルバー、境界処理、出力、再開処理、完全実行
+- 基準レポート: `results/baseline/benchmark.txt`
+- 候補レポート: `results/<実験名>/benchmark.txt`
+- 比較レポート: `results/<実験名>/comparison.txt`
+- 計測環境: ベンチマーク用Juliaプロジェクトと`BENCHMARK_SECONDS`
+
+候補コードはこのディレクトリ外にあるファイルも指定できます。相対パスはコマンドを実行した作業ディレクトリから解決されます。
+
+既定の候補は[`src/3ME_experiment_improved.jl`](src/3ME_experiment_improved.jl)、既定の基準は`../01_Porting_code_from_fortran/3ME_experiment_improved.jl`です。
+
+入力データは基準実装があるディレクトリの[`setting.dat`](../01_Porting_code_from_fortran/setting.dat)と[`clark_y.dat`](../01_Porting_code_from_fortran/clark_y.dat)を使用し、各計測で一時ディレクトリへコピーします。
 
 ## 1. 初回セットアップ
 
@@ -52,19 +60,20 @@ julia --project=. benchmark.jl --record-baseline \
 `--baseline` も `--baseline-source` と同じ指定として使用できます。基準レポートの保存先は常に `results/baseline/benchmark.txt` です。
 
 ## 3. 候補コードを名前付きで計測する
-Thread 数を指定する場合，
+
+CPUスレッド数と実行環境のCPU affinityを揃える場合は、使用するコア数に合わせて環境変数と`taskset`を指定します。
 
 ```sh
-JULIA_NUM_THREADS=16 taskset -c 0-15
+JULIA_NUM_THREADS=16 taskset -c 0-15 julia --project=. benchmark.jl
 ```
-
-を文頭に追加
 
 基準レポートを作成した後、候補コードを指定して計測します。
 
+ベンチマークディレクトリからリポジトリルートの候補を指定する例:
+
 ```sh
 julia --project=. benchmark.jl \
-  --source Airfoil_simulation/src/AirfoilSimulation.jl \
+  --source ../../src/AirfoilSimulation.jl \
   --name cache-layout-v2
 ```
 
@@ -90,15 +99,14 @@ results/
 
 `--project` にベンチマーク用プロジェクトを、続けて `benchmark.jl` にその絶対パスを指定します。候補コードも絶対パスで指定すれば、現在の作業ディレクトリに依存せず実行できます。
 
-```sh
-cd /home/yuya_higuchi/dev/Airfoil_simulation
+リポジトリのルートから実行する例:
 
+```sh
 JULIA_NUM_THREADS=16 BENCHMARK_SECONDS=5 taskset -c 0-15 \
-  /home/yuya_higuchi/.juliaup/bin/julia \
-  --project=project/03_original_benchmark \
+  julia --project=project/03_original_benchmark \
   project/03_original_benchmark/benchmark.jl \
   --source src/AirfoilSimulation.jl \
-  --name HOGEHOGE
+  --name cpu-16core
 ```
 
 ```sh
@@ -114,29 +122,17 @@ julia --project=/path/to/Airfoil_simulation/project/03_original_benchmark \
 
 CUDA.jl 版は `src/AirfoilSimulation_GPU.jl` を `--source` で指定します。`JULIA_NUM_THREADS` と `taskset` を同じコア数に合わせると、Julia の CPU スレッド数とプロセスの CPU affinity を揃えられます。V100 など GPU が見える環境で、以下をリポジトリのルートから実行してください。
 
+リポジトリのルートからNVIDIA GPU版を計測する例:
+
 ```sh
-cd /home/yuya_higuchi/dev/Airfoil_simulation
-
-JULIA_NUM_THREADS=4 BENCHMARK_SECONDS=5 \
-JULIA_LOAD_PATH='@:/home/yuya_higuchi/dev/Airfoil_simulation:@stdlib' \
-taskset -c 0-3 \
-  /home/yuya_higuchi/.juliaup/bin/julia \
-  --project=project/03_original_benchmark \
+JULIA_NUM_THREADS=16 BENCHMARK_SECONDS=5 taskset -c 0-15 \
+  julia --project=project/03_original_benchmark \
   project/03_original_benchmark/benchmark.jl \
   --source src/AirfoilSimulation_GPU.jl \
-  --name "cuda12_9_gpu_4core-$(date +%Y%m%d-%H%M%S)"
-
-JULIA_NUM_THREADS=16 BENCHMARK_SECONDS=5 \
-JULIA_LOAD_PATH='@:/home/yuya_higuchi/dev/Airfoil_simulation:@stdlib' \
-taskset -c 0-15 \
-  /home/yuya_higuchi/.juliaup/bin/julia \
-  --project=project/03_original_benchmark \
-  project/03_original_benchmark/benchmark.jl \
-  --source src/AirfoilSimulation_GPU.jl \
-  --name "cuda12_9_gpu_16core-$(date +%Y%m%d-%H%M%S)"
+  --name gpu-16core
 ```
 
-CUDA が `/dev/dxg` 等のデバイス権限で見えない実行環境では、GPU が利用可能な権限でコマンドを実行してください。結果は `results/cuda12_9_gpu_4core-<日時>/` と `results/cuda12_9_gpu_16core-<日時>/` に作成されます。GPU カーネルは同じ GPU を使うため、この2つのベンチマークは同時に走らせず、順番に測定してください。比較の基準は `results/MultiGrid_03_4T/benchmark.txt` です。
+実行前に`using CUDA; CUDA.functional()`が`true`を返すことを確認してください。GPUのデバイス権限、ドライバー、CUDA.jlの互換性が揃っている必要があります。複数のGPU計測は同時ではなく順番に実行し、同じGPUと同じコア数で比較してください。
 
 GPU 版は計算配列をデバイス上に保持します。時系列へ記録しないステップでは診断値の計算・転送を省き、フィールド出力はGPU上で8列をまとめてから1回でホストへ転送します。数値形式の生成は `JULIA_NUM_THREADS` に従ってCPU側で並列化し、ファイルは行順を保って書き込みます。マルチグリッド内では不要な残差書き込みを省き、補正後の境界更新を補正カーネルに統合しています。圧力ソルバは反復回数を保つため、各サイクルの収束判定を続けます。
 
@@ -203,3 +199,19 @@ PROFILE_REPEATS=2 ALLOC_SAMPLE_RATE=0.005 \
 ```
 
 プロファイルには計測オーバーヘッドがあるため、最適化箇所の特定に使用し、性能差の判定には通常のベンチマークを使用してください。`seedin!` は再開用ユーティリティとして調査対象ですが、既定の `main()` からは呼び出されません。
+
+## 再現性
+
+比較対象が異なる場合は、結果を直接比較しないでください。レポートにはJuliaバージョン、CPU、スレッド数、計算条件、`BENCHMARK_SECONDS`が記録されます。比較前に次の条件を揃えます。
+
+- 同じ候補ソースと基準ソース
+- 同じJuliaバージョン、CPU、スレッド数
+- 同じ設定ファイルと翼形状データ
+- 同じ`BENCHMARK_SECONDS`
+- 十分にアイドル状態の実行環境
+
+各候補の名前は実験内容が分かる文字列を付け、既存レポートを上書きしないでください。
+
+## ライセンス
+
+ベンチマーク環境を含む本リポジトリはMITライセンスで公開しています。詳細はリポジトリルートの[`LICENSE`](../../LICENSE)を参照してください。

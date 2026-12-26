@@ -5,9 +5,14 @@
 using Test
 using Printf
 using HDF5
+import CUDA
 using AirfoilSimulation
 include(joinpath(@__DIR__, "..", "src", "Visualization.jl"))
 using .Visualization
+
+module GPURegressionSupport
+include(joinpath(@__DIR__, "..", "src", "AirfoilSimulation_GPU.jl"))
+end
 
 const TEST_SETTING = "test_setting.dat"
 const TEST_WING = "test_wing.dat"
@@ -205,6 +210,71 @@ mktempdir() do test_dir
                 fs1!(S)
                 ncount_2 = fs2!(S)
                 @test ncount_2 > 0
+            end
+
+            @testset "GPU multigrid convergence stays on device" begin
+                if CUDA.functional()
+                    GPU = GPURegressionSupport.AirfoilSimulation
+                    p = GPU.read_setting(TEST_SETTING)
+                    S = GPU.allocate_sim(p)
+                    GPU.calbeta!(S)
+                    fill!(S.RHS,1.0)
+
+                    cycles,residual=GPU.mg_solve!(S,S.RHS;
+                        tolerance=Inf,max_cycles=3)
+                    @test cycles == 1
+                    @test isfinite(residual)
+                    @test residual >= 0.0
+                    direct_residual=GPU.gpu_mg_residual!(first(S.MG_CACHE[].levels))
+                    @test isapprox(residual,direct_residual;rtol=8eps(Float64),atol=0.0)
+
+                    cycles,residual=GPU.mg_solve!(S,S.RHS;
+                        tolerance=0.0,max_cycles=2)
+                    @test cycles == 2
+                    @test isfinite(residual)
+
+                    copied_state=deepcopy(S)
+                    copied_cache=copied_state.MG_CACHE[]
+                    @test copied_cache.graph === nothing
+                    @test copied_cache.executable === nothing
+                    @test copied_cache.result !== S.MG_CACHE[].result
+                    copied_cycles,copied_residual=GPU.mg_solve!(
+                        copied_state,copied_state.RHS;tolerance=Inf,max_cycles=3)
+                    @test copied_cycles == 1
+                    @test isfinite(copied_residual)
+
+                    nan_rhs=zeros(size(S.RHS))
+                    nan_rhs[1,1]=NaN
+                    copyto!(S.RHS,nan_rhs)
+                    cycles,residual=GPU.mg_solve!(S,S.RHS;
+                        tolerance=1.0e-4,max_cycles=3)
+                    @test cycles == 3
+                    @test isnan(residual)
+
+                    cycles,residual=GPU.mg_solve!(S,S.RHS;
+                        tolerance=1.0e-4,max_cycles=0)
+                    @test cycles == 0
+                    @test residual == Inf
+
+                    cpu_gpu_state=GPU.allocate_sim(p)
+                    GPU.calbeta!(cpu_gpu_state)
+                    cpu_state=merge(GPU.host_state(cpu_gpu_state;reuse=false),
+                        (MG_CACHE=Ref{Any}(nothing),))
+                    fill!(cpu_state.RHS,1.0)
+                    cpu_cycles,cpu_residual=GPU.mg_solve!(
+                        cpu_state,cpu_state.RHS;tolerance=Inf,max_cycles=3)
+                    @test cpu_cycles == 1
+                    @test isfinite(cpu_residual)
+
+                    deferred_state=GPU.allocate_sim(p)
+                    GPU.calbeta!(deferred_state)
+                    GPU.fs0!(deferred_state)
+                    @test GPU.fs2_for_run!(deferred_state) === nothing
+                    deferred_cycles=GPU.gpu_collect_run_results!(deferred_state)
+                    @test deferred_cycles > 0
+                else
+                    @test_skip CUDA.functional()
+                end
             end
 
         end

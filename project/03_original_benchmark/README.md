@@ -134,15 +134,46 @@ JULIA_NUM_THREADS=16 BENCHMARK_SECONDS=5 taskset -c 0-15 \
 
 実行前に`using CUDA; CUDA.functional()`が`true`を返すことを確認してください。GPUのデバイス権限、ドライバー、CUDA.jlの互換性が揃っている必要があります。複数のGPU計測は同時ではなく順番に実行し、同じGPUと同じコア数で比較してください。
 
+#### V100でGPU版を16スレッド計測する手順
+
+以下はリポジトリルートから実行します。ベンチマーク用環境だけではGPUソースが使う`HDF5`を解決できない場合があるため、`JULIA_LOAD_PATH`にルート環境を加えます。依存関係やManifestを変更する必要はありません。
+
+まずCUDAが利用可能であることを確認します。
+
+```sh
+JULIA_LOAD_PATH="$PWD:@:@v#.#:@stdlib" \
+JULIA_NUM_THREADS=16 \
+CUDA_HOME=/usr/local/cuda-12.9 \
+JULIA_CUDA_USE_BINARYBUILDER=false \
+julia --project=project/03_original_benchmark \
+  -e 'using CUDA; @assert CUDA.functional()'
+```
+
+続けて正式ベンチマークを実行します。
+
+```sh
+JULIA_LOAD_PATH="$PWD:@:@v#.#:@stdlib" \
+JULIA_NUM_THREADS=16 \
+CUDA_HOME=/usr/local/cuda-12.9 \
+JULIA_CUDA_USE_BINARYBUILDER=false \
+BENCHMARK_SECONDS=5 \
+taskset -c 0-15 julia --project=project/03_original_benchmark \
+  project/03_original_benchmark/benchmark.jl \
+  --source src/AirfoilSimulation_GPU.jl \
+  --name gpu-v100-16T-example
+```
+
+`--name`は英数字・ピリオド・`_`・`-`のみを使い、既存結果と重ならない名前に置き換えてください。入力設定と翼データはベンチマークスクリプトが既定の基準ディレクトリから一時作業領域へコピーします。完了後は`project/03_original_benchmark/results/<実験名>/benchmark.txt`と`comparison.txt`を確認します。比較時はJulia・GPU・スレッド数・CPU affinity・入力条件・`BENCHMARK_SECONDS`を揃え、`main()`のBenchmarkTools中央値と、別項目として記録される完全な逐次実行時間を混同しないでください。1回の正式実行で各タイミング項目のBenchmarkTools測定と逐次計測が行われます。複数候補を比較する場合は同じGPUを共有する重い処理を止め、ベンチマークを同時実行しないでください。
+
 GPU 版は計算配列をデバイス上に保持します。時系列へ記録しないステップでは診断値の計算・転送を省き、フィールド出力はGPU上で8列をまとめてから1回でホストへ転送します。数値形式の生成は `JULIA_NUM_THREADS` に従ってCPU側で並列化し、ファイルは行順を保って書き込みます。マルチグリッド内では不要な残差書き込みを省き、補正後の境界更新を補正カーネルに統合しています。圧力ソルバは反復回数を保つため、各サイクルの収束判定を続けます。
 
-残差カーネルはセルごとの残差を保存しつつ、CUDAブロックごとの最大値を共有メモリで縮約します。続く最終縮約もGPU上で行い、サイクルごとの残差最大値1個を履歴へ書きます。圧力基準値も残差カーネルで更新します。収束判定は引き続き各Vサイクルで行い、反復回数を変えません。予測子境界条件はRHS計算カーネルへ統合し、UBCの圧力ゴーストセル更新は境界ごとにスレッドへ分散しました。係数粗視化はCPU版と同じ境界係数式を使っています。
+残差カーネルはセルごとの残差を一時値として計算し、CUDAブロックごとの最大値を共有メモリで縮約します。各セルの残差配列への書き込みは行わず、続く最終縮約と収束状態の更新もGPU上で行います。圧力基準値も残差カーネルで更新します。収束判定は各V-cycleで行い、反復回数を変えません。予測子境界条件はRHS計算カーネルへ統合し、UBCの圧力ゴーストセル更新は境界ごとにスレッドへ分散しました。係数粗視化はCPU版と同じ境界係数式を使っています。
 
-CUDA Graphは2 V-cycle分を1つの実行単位にまとめます。各サイクル後に残差最大値をGPU上で計算し、解とともに履歴へ保存します。Graph実行後に履歴を一度だけホストへ戻し、最初に許容値を下回ったサイクルの解を選びます。これにより収束判定を毎サイクル維持しながら、ホスト同期を最大2サイクルに1回へ減らします。2サイクル目より前に収束した場合は保存した解を復元し、圧力基準値を再設定します。
+現在の圧力ソルバーはCUDA Graphのconditional WHILE nodeでV-cycleを反復します。残差縮約カーネルがGPU上で収束条件とcycle上限を評価し、次のcycleを続けるかもGPU上で決めます。反復継続判断のためのCPU読み戻し・同期はありません。通常のsolveでは終了後に結果を取得し、`run_simulation`経路では反復結果をGPU履歴に蓄積して診断同期時にまとめて回収します。
 
 最細マルチグリッド格子の作業配列を `s.PHI` と共有し、各圧力解法の前後に行っていたGPU内配列コピーを除きました。CUDA Graph初回構築時のウォームアップだけは、解の初期値を一時退避して復元します。2ステップCPU/GPU比較では反復回数と状態差は従来の範囲を保ちました。4スレッドの NUM=200 `fs2!` 中央値は5秒計測で変更前 `7.657 ms`、変更後 `7.893 ms`、短時間の再計測では `7.709 ms` で、計測誤差を超える高速化は確認できていません。この変更はGPU内コピー削減として残し、速度向上とは扱いません。
 
-その後、残差カーネルと最大値の最終縮約をCUDA Graphに含め、2サイクル分の残差・解をGPU上に保持するよう拡張しました。各サイクルの残差しきい値判定は維持し、収束後に余分に実行されたサイクルの結果は保存済みの収束解へ戻します。5秒計測でNUM=200の `fs2!` 中央値は4スレッド `7.182 ms`、16スレッド `7.190 ms` でした。単一V-cycle Graph版の `7.657 ms`、`7.687 ms` と比べ、それぞれ約6.2%、約6.5%短縮しました。`main()` 中央値も4スレッド `1.515秒`、16スレッド `1.358秒` で、単一V-cycle Graph版の `1.585秒`、`1.429秒` より約4.4%、約5.0%短縮しました。ステップ1/2/100/200のSOR回数は両方とも `108/127/19/20` です。計測レポートは [`4スレッド`](results/cuda12_9_gpu_4core_graphbatch2_final/benchmark.txt) と [`16スレッド`](results/cuda12_9_gpu_16core_graphbatch2_final/benchmark.txt) にあります。
+過去には2 V-cycle分をバッチ化するCUDA Graph候補も計測しました。その候補は後のconditional WHILE方式に置き換わっており、下記の2-cycle比較値は現行コードの測定値ではありません。過去候補の5秒計測ではNUM=200の `fs2!` 中央値が4スレッド `7.182 ms`、16スレッド `7.190 ms` で、単一V-cycle Graph版の `7.657 ms`、`7.687 ms` と比べてそれぞれ約6.2%、約6.5%短縮しました。`main()` 中央値も4スレッド `1.515秒`、16スレッド `1.358秒` で、単一V-cycle Graph版の `1.585秒`、`1.429秒` より約4.4%、約5.0%短縮しました。SOR回数は両候補で `108/127/19/20` です。過去候補のレポートは [`4スレッド`](results/cuda12_9_gpu_4core_graphbatch2_final/benchmark.txt) と [`16スレッド`](results/cuda12_9_gpu_16core_graphbatch2_final/benchmark.txt) にあります。
 
 最粗格子の平滑化を16回から8回にする候補は、最初の4つのSOR回数が `163/192/23/17` に変化し、圧力計算も遅くなったため採用していません。SORを色ごとの半数セルだけ起動する候補も、反復回数は維持しましたが NUM=200 の `fs2!` 中央値が `8.488 ms` となり、通常版の約 `7.66 ms` より遅いため採用していません。実験レポートは `results/cuda12_9_gpu_4core_coarse8/` と `results/cuda12_9_gpu_4core_sorcompact/` にあります。
 

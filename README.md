@@ -44,32 +44,68 @@ CUDA.functional()
 
 ## 実行
 
-リポジトリ直下で設定ファイルと翼形状ファイルを指定して実行します。
+以下からCPU版またはGPU版のどちらかを選び、状況に合ったコードブロック全体をターミナルへ貼り付けてください。新規取得用のコマンドは実行したディレクトリに`Airfoil_simulation`というフォルダーを作成します。ローカルに取得済みの場合は、ターミナルをリポジトリ内で開いてローカル用コマンドを実行してください。コマンドはLinuxまたはmacOSのシェル向けです。
+
+既定では[`setting.dat`](setting.dat)を計算条件として読み込み、[`clark_y.dat`](clark_y.dat)を翼形状データとして使用します。
+
+### CPU版
 
 ```sh
-julia --project=. src/AirfoilSimulation.jl
+git clone https://github.com/Yu-Higu/Airfoil_simulation.git && \
+cd Airfoil_simulation && \
+julia --project=. -e 'using Pkg; Pkg.instantiate()' && \
+JULIA_NUM_THREADS=16 julia --project=. src/AirfoilSimulation.jl
 ```
 
-マルチスレッドを有効にする場合はスレッド数を指定します。
+### NVIDIA GPU版
+
+NVIDIA GPU、対応するドライバー、およびCUDA.jlが利用できる環境で実行してください。この例では16 CPUスレッドを使用します。
 
 ```sh
-julia -t 16 --project=. src/AirfoilSimulation.jl
+git clone https://github.com/Yu-Higu/Airfoil_simulation.git && \
+cd Airfoil_simulation && \
+julia --project=. -e 'using Pkg; Pkg.instantiate()' && \
+julia --project=. -e 'using CUDA; @assert CUDA.functional(); println(CUDA.device())' && \
+JULIA_NUM_THREADS=16 julia --project=. src/AirfoilSimulation_GPU.jl
 ```
 
-Juliaから呼び出す場合:
+CUDAが利用できない場合は、GPUドライバーとCUDA.jlの互換性・設定を確認してください。CUDA Toolkitの場所を環境変数で指定する必要がある環境では、各環境のCUDA.jlおよびCUDA Toolkitの手順に従って設定してください。
+
+### すでにローカルにリポジトリがある場合
+
+VS Codeのターミナルなどを開き、カレントディレクトリがこのリポジトリの中であることを確認してください。以下のコマンドは、リポジトリ内のどのサブディレクトリから実行してもGitでルートを見つけ、依存パッケージの準備後にシミュレーションを開始します。
+
+CPU版:
+
+```sh
+cd "$(git rev-parse --show-toplevel)" && \
+julia --project=. -e 'using Pkg; Pkg.instantiate()' && \
+JULIA_NUM_THREADS=16 julia --project=. src/AirfoilSimulation.jl
+```
+
+NVIDIA GPU版:
+
+```sh
+cd "$(git rev-parse --show-toplevel)" && \
+julia --project=. -e 'using Pkg; Pkg.instantiate()' && \
+julia --project=. -e 'using CUDA; @assert CUDA.functional(); println(CUDA.device())' && \
+JULIA_NUM_THREADS=16 julia --project=. src/AirfoilSimulation_GPU.jl
+```
+
+ターミナルがリポジトリの外にある場合は、先にVS Codeでリポジトリを開いてターミナルを起動するか、ターミナルでリポジトリのフォルダーへ移動してください。
+
+### Juliaコードから実行
+
+スクリプトを直接実行せず、Juliaから呼び出すこともできます。
 
 ```julia
-using AirfoilSimulation
-
-AirfoilSimulation.main()
+include("src/AirfoilSimulation.jl")
 AirfoilSimulation.run_simulation("setting.dat")
 ```
 
-GPU版は次のスクリプトを使用します。CUDA対応環境では実行時にGPU配列へ移行し、CUDA非対応環境ではCPUフォールバックを利用します。
+短時間の動作確認を行う場合は、実行前に[`setting.dat`](setting.dat)のステップ数`NC`を小さくしてください。計算結果はカレントディレクトリの`TEXTDATA/`以下と再開用ファイルに出力されます。付属設定での完全実行には時間がかかる場合があります。
 
-```sh
-julia --project=. src/AirfoilSimulation_GPU.jl
-```
+GPU版の実行性能を正式に計測するコマンドと条件は、[ベンチマーク専用README](project/03_original_benchmark/README.md)を参照してください。
 
 ## 設定と出力
 
